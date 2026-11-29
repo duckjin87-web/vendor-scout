@@ -41,7 +41,7 @@ jobs:
             r.push(`[표제부] ${bd.err || ''} 건축 ${bd.arch} · 연면 ${bd.tot} · 대지 ${bd.plat} · 지번 ${bd.jibun} :: ${(bd.bldgs || []).map((x) => `${x.dong || x.name || '-'}/${x.purpose}/${x.etc}/${x.strct}/지상${x.floors}·지하${x.under}/건축${x.arch}/연면${x.tot}/승인${x.apr}/${x.kind}`).join(' ‖ ')}`);
             for (const q of [base, { ...base, ji: undefined }]) {
               try {
-                const d = await proxyGet('bldFlr', { ...q, numOfRows: '200' });
+                const d = await proxyGet('bldFlr', { ...q, rows: '200' });
                 const it = items(d);
                 r.push(`[층별개요 ${q.ji ? '지번' : '본번'}] ${it.length}건 키 ${Object.keys(it[0] || {}).join(',').slice(0, 600)}`);
                 const by = {};
