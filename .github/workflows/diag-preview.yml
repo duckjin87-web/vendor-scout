@@ -1,0 +1,33 @@
+name: Find branch preview deployment
+
+# 브랜치 커밋의 Vercel 미리보기 배포 주소를 GitHub 배포 기록에서 찾고, 열리는지(보호 여부) 확인한다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: '브랜치 또는 커밋', required: true, type: string, default: 'claude/github-test-site-329rjs' }
+
+permissions:
+  contents: read
+  deployments: read
+  statuses: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Look up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          SHA=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/commits/$(python3 -c "import urllib.parse,os;print(urllib.parse.quote(os.environ['REF'],safe=''))")" | python3 -c "import sys,json;print(json.load(sys.stdin).get('sha',''))")
+          echo "::notice::sha $SHA"
+          curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/commits/$SHA/statuses" | python3 -c "import sys,json;[print('::notice::[status]',s.get('context'),s.get('state'),s.get('target_url'),s.get('description')) for s in json.load(sys.stdin)[:6]]"
+          curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/deployments?sha=$SHA" > d.json
+          python3 -c "import json;[print('::notice::[deploy]',d['id'],d.get('environment'),d.get('ref')) for d in json.load(open('d.json'))[:5]]"
+          for id in $(python3 -c "import json;print(' '.join(str(d['id']) for d in json.load(open('d.json'))[:3]))"); do
+            U=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$REPO/deployments/$id/statuses" | python3 -c "import sys,json;s=json.load(sys.stdin);print((s[0].get('environment_url') or s[0].get('target_url') or '') if s else '')")
+            echo "::notice::[url $id] $U"
+            [ -n "$U" ] && echo "::notice::[열림] $(curl -s -o /dev/null -w 'HTTP %{http_code} → %{redirect_url}' "$U")"
+          done
