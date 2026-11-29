@@ -1,0 +1,58 @@
+name: Diagnose floor overview (Kolmar)
+
+# 배포 사이트에서 한국콜마 기준 공장의 건축물대장 표제부(동)와 층별개요를 받아 본다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      addr: { description: '주소(비우면 한국콜마 기준점)', required: false, type: string, default: '' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Check
+        env:
+          SITE: ${{ inputs.site }}
+          ADDR: ${{ inputs.addr }}
+        run: |
+          npm i -s playwright@1.56.1 2>&1 | tail -1
+          npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          cat > d.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3800));
+          const b = await chromium.launch(); const page = await b.newPage();
+          await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
+          await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
+          await page.reload(); await page.waitForTimeout(2500);
+          const out = await page.evaluate(async (addr) => {
+            const r = [];
+            const A = addr || KOLMAR_ADDR;
+            const k = await bldAddrKey(A); r.push(`[주소키] ${A} → ${JSON.stringify(k)}`);
+            if (!k) return r;
+            const items = (d) => listOf(d, ['response.body.items.item', 'body.items.item', 'body.items']).filter((x) => x && typeof x === 'object');
+            const base = { sigunguCd: k.sigunguCd, bjdongCd: k.bjdongCd, platGbCd: k.platGbCd, bun: k.bun, ji: k.ji, rows: '100' };
+            const bd = await bldAreaLookup(A).catch((e) => ({ err: e.message }));
+            r.push(`[표제부] ${bd.err || ''} 건축 ${bd.arch} · 연면 ${bd.tot} · 대지 ${bd.plat} · 지번 ${bd.jibun} :: ${(bd.bldgs || []).map((x) => `${x.dong || x.name || '-'}/${x.purpose}/${x.etc}/${x.strct}/지상${x.floors}·지하${x.under}/건축${x.arch}/연면${x.tot}/승인${x.apr}/${x.kind}`).join(' ‖ ')}`);
+            for (const q of [base, { ...base, ji: undefined }]) {
+              try {
+                const d = await proxyGet('bldFlr', { ...q, numOfRows: '200' });
+                const it = items(d);
+                r.push(`[층별개요 ${q.ji ? '지번' : '본번'}] ${it.length}건 키 ${Object.keys(it[0] || {}).join(',').slice(0, 600)}`);
+                const by = {};
+                it.forEach((x) => { const kk = x.dongNm || x.bldNm || '-'; (by[kk] = by[kk] || []).push(`${x.flrGbCdNm || ''}${x.flrNoNm || x.flrNo}:${x.mainPurpsCdNm || ''}/${x.etcPurps || ''}/${x.strctCdNm || ''}/${x.area}㎡${x.mainAtchGbCdNm ? '/' + x.mainAtchGbCdNm : ''}`); });
+                Object.entries(by).forEach(([kk, v]) => r.push(`  [${kk}] ${v.join(' | ')}`));
+                if (it.length) break;
+              } catch (e) { r.push(`[층별개요] 실패 ${e.message}`); }
+            }
+            return r;
+          }, process.env.ADDR);
+          out.forEach(n);
+          await b.close();
+          JS
+          node d.mjs

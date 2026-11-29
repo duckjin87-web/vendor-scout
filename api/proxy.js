@@ -96,6 +96,8 @@ const BLD = {
   bldRecap: ['https://apis.data.go.kr/1613000/BldRgstHubService/getBrRecapTitleInfo', 'https://apis.data.go.kr/1613000/BldRgstService_v2/getBrRecapTitleInfo'],
   // 전유부(호실별 전유·공용 면적) — 지식산업센터 입주사는 건물 전체가 아니라 자기 호실 면적을 봐야 한다
   bldExpos: ['https://apis.data.go.kr/1613000/BldRgstHubService/getBrExposPubuseAreaInfo', 'https://apis.data.go.kr/1613000/BldRgstService_v2/getBrExposPubuseAreaInfo'],
+  // 층별개요(동·층마다 용도·구조·면적) — 공장 면적 탭의 층별 단면·예상 배치도
+  bldFlr: ['https://apis.data.go.kr/1613000/BldRgstHubService/getBrFlrOulnInfo', 'https://apis.data.go.kr/1613000/BldRgstService_v2/getBrFlrOulnInfo'],
 };
 async function handleBld(url, service, env) {
   if (!env.DATA_GO_KR_API_KEY) return jsonRes({ error: 'DATA_GO_KR_API_KEY 미설정' }, 500);
