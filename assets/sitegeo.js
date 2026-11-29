@@ -704,7 +704,10 @@ async function exModel(addr, nm) {
     // 주건축물 가운데 연면적이 가장 큰 동(공장 용도 우선)
     const main = titles.slice().sort((a, b) => ((b.mainAtchGbCdNm === '주건축물') - (a.mainAtchGbCdNm === '주건축물')) || ((/공장|제조/.test(b.mainPurpsCdNm + b.etcPurps)) - (/공장|제조/.test(a.mainPurpsCdNm + a.etcPurps))) || (num(b.totArea) - num(a.totArea)))[0] || null;
     const dong = main ? String(main.dongNm || '').trim() : '';
-    const rows = flrs.filter((x) => !dong || String(x.dongNm || '').trim() === dong || (!x.dongNm && titles.length <= 1));
+    // 층별개요를 주건축물에 묶는다 — 대장 고유번호(mgmBldrgstPk)가 가장 정확하다. 없으면 동 이름으로(같은 필지 다른 동이 섞이지 않게)
+    const pk = main && main.mgmBldrgstPk;
+    const rows = pk && flrs.some((x) => x.mgmBldrgstPk) ? flrs.filter((x) => x.mgmBldrgstPk === pk)
+      : flrs.filter((x) => (dong ? String(x.dongNm || '').trim() === dong : titles.length <= 1));
     const by = new Map();
     rows.forEach((x) => {
       const under = /지하/.test(x.flrGbCdNm || '');
@@ -770,7 +773,7 @@ function exOpen(report) {
     ctx = exScene(THREE, stage, lbs, Mo, (i) => exSide(side, Mo, i));
   };
   ov.querySelector('.ex-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ex]'); if (b) show(b.dataset.ex); });
-  show(targets[0].blocked ? 'ref' : 'mine');
+  show('mine');   // 업체 쪽을 펼칠 수 없어도 그 이유부터 보여 준다(한국콜마 탭은 옆에)
 }
 function exSide(side, Mo, sel) {
   const f = Mo.floors[sel];
