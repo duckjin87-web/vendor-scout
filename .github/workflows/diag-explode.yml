@@ -1,0 +1,56 @@
+name: Diagnose exploded floor view
+
+# 브랜치의 층별 분해 보기 코드를 운영 사이트 화면에 주입해 한국콜마·지정 주소로 열어 보고 결과를 남긴다(스크린샷 없이 화면 글자·캔버스 확인). 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: '코드 브랜치', required: true, type: string, default: 'claude/github-test-site-329rjs' }
+      site: { description: '운영 사이트', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      addr: { description: '업체 주소(비교용)', required: true, type: string, default: '경기도 평택시 산단로 35-5' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.ref }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Check
+        env:
+          SITE: ${{ inputs.site }}
+          ADDR: ${{ inputs.addr }}
+        run: |
+          npm i -s --no-save playwright@1.56.1 2>&1 | tail -1
+          npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          cat > /tmp/d.mjs <<'JS'
+          import { chromium } from 'playwright';
+          import fs from 'node:fs';
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3800));
+          const src = fs.readFileSync('assets/sitegeo.js', 'utf8');
+          const mod = src.slice(src.indexOf('// ── 3D 비교 → 층별 분해 보기'));
+          const css = fs.readFileSync('assets/styles.css', 'utf8');
+          const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
+          const page = await b.newPage({ viewport: { width: 1280, height: 860 } });
+          page.on('pageerror', (e) => n('pageerror ' + e.message));
+          await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
+          await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
+          await page.reload(); await page.waitForTimeout(2500);
+          await page.addStyleTag({ content: css.slice(css.indexOf('/* ── 3D 층별 분해 보기')) });
+          await page.addScriptTag({ content: mod });
+          for (const [label, rep] of [['업체(평택)', { meta: { vendor_name: '에바스코스메틱', bld: { queried: process.env.ADDR } } }], ['호실 입주', { meta: { vendor_name: '오피스입주사', bld: { queried: process.env.ADDR, unit: { area: { excl: 300 } } } } }]]) {
+            await page.evaluate((r) => exOpen(r), rep);
+            await page.waitForTimeout(9000);
+            const r1 = await page.evaluate(() => { const o = document.getElementById('exOv'); return { cv: !!o.querySelector('.ex-stage canvas'), msg: (o.querySelector('.ex-msg:not([hidden])') || {}).textContent || '', side: o.querySelector('.ex-side').textContent.replace(/\s+/g, ' ').slice(0, 700), lbs: [...o.querySelectorAll('.ex-lb.on')].map((x) => x.textContent).join(' / ') }; });
+            n(`[${label}] 캔버스 ${r1.cv} · 안내 「${r1.msg}」 · 라벨 ${r1.lbs} :: ${r1.side}`);
+            await page.click('[data-ex="ref"]'); await page.waitForTimeout(9000);
+            const r2 = await page.evaluate(() => { const o = document.getElementById('exOv'); return { cv: !!o.querySelector('.ex-stage canvas'), msg: (o.querySelector('.ex-msg:not([hidden])') || {}).textContent || '', side: o.querySelector('.ex-side').textContent.replace(/\s+/g, ' ').slice(0, 900), lbs: [...o.querySelectorAll('.ex-lb.on')].map((x) => x.textContent).join(' / ') }; });
+            n(`[${label} → 한국콜마] 캔버스 ${r2.cv} · 안내 「${r2.msg}」 · 라벨 ${r2.lbs} :: ${r2.side}`);
+            await page.click('.ex-x'); await page.waitForTimeout(500);
+          }
+          await b.close();
+          JS
+          node /tmp/d.mjs
