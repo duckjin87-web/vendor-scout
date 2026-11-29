@@ -482,9 +482,9 @@ function sg3dHtml(report, B) {
       + `<div class="s3-b k"><i style="width:${Math.max(1.5, (b / mx) * 100).toFixed(1)}%"></i><em>${unitTxt(b)}</em></div></div></div>`;
   };
   const html = `<div class="s3"><div class="s3-stage"><canvas class="s3-cv" role="img" aria-label="${esc(nm)} 건물과 한국콜마 세종 건물을 같은 축척 3D로 나란히 세운 그림"></canvas>`
-    + `<div class="s3-ctl"><button type="button" class="nb-btn sm" data-s3="side" aria-pressed="true">위아래로</button><button type="button" class="nb-btn sm" data-s3="over" aria-pressed="false">겹쳐 보기</button><button type="button" class="nb-btn sm" data-s3="reset">처음 시점</button></div>`
+    + `<div class="s3-ctl"><button type="button" class="nb-btn sm" data-s3="side" aria-pressed="true">위아래로</button><button type="button" class="nb-btn sm" data-s3="over" aria-pressed="false">겹쳐 보기</button><button type="button" class="nb-btn sm" data-s3="reset">처음 시점</button><button type="button" class="nb-btn sm dark" data-s3="explode">층별로 펼쳐 보기</button></div>`
     + `<div class="s3-zoom"><button type="button" class="nb-btn sm" data-s3="in" aria-label="확대">+</button><button type="button" class="nb-btn sm" data-s3="out" aria-label="축소">−</button></div>`
-    + `<span class="s3-hint">끌어서 돌리기 · 위아래로 끌면 각도 · +− 확대</span></div>`
+    + `<span class="s3-hint">끌어서 돌리기 · 누르면 층별로 펼쳐 보기 · +− 확대</span></div>`
     + `<div class="s3-side"><p class="s3-head"><b>${esc(nm)}</b>의 바닥 면적은 한국콜마 세종의 <em>${pct(st.myFoot, st.refFoot)}</em>${unit ? ' (호실 전용)' : ''}</p>`
     + `<div class="s3-legend"><span><i class="s3-sw m"></i>${esc(nm)}${unit ? ' 호실' : ` ${D.mine.bldgs.length}동`}</span><span><i class="s3-sw k"></i>한국콜마 세종 ${D.ref.bldgs.length}동${D.ref.estN ? ` <small>(점선 ${D.ref.estN}동 위치 추정)</small>` : ''}</span></div>`
     + bar('바닥 면적', st.myFoot, st.refFoot, (v) => `${sgPy(v)}평`)
@@ -646,12 +646,15 @@ function sgBind3d(root, D, label) {
   const st = { yaw: -0.18, pitch: 0.95, mode: 'side', label, zoom: SG_Z0 };
   const draw = () => sg3dDraw(cv, D, st);
   let drag = null;
-  cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, yaw: st.yaw, pitch: st.pitch }; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
-  cv.addEventListener('pointermove', (e) => { if (!drag) return; st.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; st.pitch = Math.max(0.2, Math.min(1.5, drag.pitch - (e.clientY - drag.y) * 0.008)); draw(); });
+  const openEx = () => { const R = typeof currentReport !== 'undefined' ? currentReport : null; if (R && typeof exOpen === 'function') exOpen(R); };
+  cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, yaw: st.yaw, pitch: st.pitch, moved: 0 }; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
+  cv.addEventListener('pointermove', (e) => { if (!drag) return; drag.moved = Math.max(drag.moved, Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y)); st.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; st.pitch = Math.max(0.2, Math.min(1.5, drag.pitch - (e.clientY - drag.y) * 0.008)); draw(); });
   const end = () => { drag = null; cv.classList.remove('drag'); };
-  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  // 끌지 않고 누르기만 하면 층별 분해 보기로 펼친다
+  cv.addEventListener('pointerup', () => { const tap = drag && drag.moved < 5; end(); if (tap) openEx(); }); cv.addEventListener('pointercancel', end);
   root.querySelectorAll('[data-s3]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.s3;
+    if (k === 'explode') { openEx(); return; }
     if (k === 'in' || k === 'out') st.zoom = Math.max(0.6, Math.min(6, st.zoom * (k === 'in' ? 1.4 : 1 / 1.4)));
     else if (k === 'reset') { st.yaw = -0.18; st.pitch = 0.95; st.zoom = SG_Z0; } else { st.mode = k; root.querySelectorAll('[data-s3="side"],[data-s3="over"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.s3 === k))); }
     draw();
@@ -664,3 +667,176 @@ function sgBind3d(root, D, label) {
   if (!D._satP) D._satP = Promise.all([sg3dSat(D.ref), sg3dSat(D.mine)]).then(([k, m]) => { D._sat = { k, m }; }).catch(() => { D._sat = {}; });
   D._satP.then(() => { if (cv.isConnected) draw(); });
 }
+
+// ── 3D 비교 → 층별 분해 보기(A안: 분해 아이소메트릭) ──
+// 3D 비교 그림을 누르면 화면 전체로 펼쳐지고, 건축물대장 층별개요로 층판을 위로 벌려 보여 준다.
+//   층고: 표제부 높이(heit) ÷ 지상 층수 — 층별 높이는 대장에 없어 평균 층고로 그린다. 높이가 비면 4.5m로 가정하고 알린다.
+//   층판 크기: 그 층 면적이 가장 넓은 층 대비 얼마인지로 줄인다(일부 층·중층은 작게).
+//   그릴 수 없을 때(층별개요 없음·호실 입주·조회 실패)는 그 이유를 문구로 띄운다.
+// three.js는 처음 펼칠 때만 받는다(cdnjs r128).
+const EX_COL = { mfg: '#2f6fd6', fill: '#1f9e9a', store: '#c98a2e', office: '#2f9a6a', qc: '#8156c9', mech: '#7d8790', food: '#d4557e', tour: '#9bb4c9', etc: '#b4bcc4' };
+const EX_NAME = { mfg: '제조', fill: '충전·포장', store: '보관·창고', office: '사무·탈갱의', qc: 'QC·연구', mech: '기계·공조', food: '식당', tour: '복도·견학', etc: '기타' };
+const exKind = (t) => { const s = String(t || '');
+  return /제조/.test(s) ? 'mfg' : /충전|포장/.test(s) ? 'fill' : /QC|시험|연구|실험/i.test(s) ? 'qc' : /공조|기계|전기|보일러|설비/.test(s) ? 'mech'
+    : /보관|창고|자재/.test(s) ? 'store' : /사무|탈갱의|갱의|휴게/.test(s) ? 'office' : /식당/.test(s) ? 'food' : /복도|견학|로비/.test(s) ? 'tour' : 'etc'; };
+let _exThree = null;
+const exThree = () => _exThree || (_exThree = new Promise((ok, no) => {
+  if (window.THREE) return ok(window.THREE);
+  const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+  s.onload = () => (window.THREE ? ok(window.THREE) : no(new Error('3D 엔진을 불러오지 못했습니다'))); s.onerror = () => { _exThree = null; no(new Error('3D 엔진을 불러오지 못했습니다(네트워크)')); };
+  document.head.appendChild(s);
+}));
+const _exCache = new Map();
+// 한 주소의 주건축물 층별 모형 — { name, dong, heit, grnd, ugrnd, fh, fhEst, floors:[{k,lv,area,zones:[{kind,label,area}]}], notes:[] }
+async function exModel(addr, nm) {
+  if (!addr) throw new Error('주소가 없어 건축물대장을 찾을 수 없습니다');
+  if (_exCache.has(addr)) return _exCache.get(addr);
+  const p = (async () => {
+    const k = await bldAddrKey(addr);
+    if (!k) throw new Error(`주소를 지번으로 바꾸지 못했습니다 — ${addr}`);
+    const base = { sigunguCd: k.sigunguCd, bjdongCd: k.bjdongCd, platGbCd: k.platGbCd, bun: k.bun, ji: k.ji, rows: '200' };
+    const items = (d) => listOf(d, ['response.body.items.item', 'body.items.item', 'body.items']).filter((x) => x && typeof x === 'object');
+    const [tR, fR] = await Promise.allSettled([proxyGet('bldTitle', base), proxyGet('bldFlr', base)]);
+    const titles = tR.status === 'fulfilled' ? items(tR.value) : [];
+    const flrs = fR.status === 'fulfilled' ? items(fR.value) : [];
+    if (!titles.length && !flrs.length) throw new Error(fR.status === 'rejected' ? `건축물대장 조회 실패 — ${fR.reason && fR.reason.message}` : '이 지번에 건축물대장이 없습니다');
+    const num = (v) => Number(String(v == null ? '' : v).replace(/[^\d.]/g, '')) || 0;
+    // 주건축물 가운데 연면적이 가장 큰 동(공장 용도 우선)
+    const main = titles.slice().sort((a, b) => ((b.mainAtchGbCdNm === '주건축물') - (a.mainAtchGbCdNm === '주건축물')) || ((/공장|제조/.test(b.mainPurpsCdNm + b.etcPurps)) - (/공장|제조/.test(a.mainPurpsCdNm + a.etcPurps))) || (num(b.totArea) - num(a.totArea)))[0] || null;
+    const dong = main ? String(main.dongNm || '').trim() : '';
+    const rows = flrs.filter((x) => !dong || String(x.dongNm || '').trim() === dong || (!x.dongNm && titles.length <= 1));
+    const by = new Map();
+    rows.forEach((x) => {
+      const under = /지하/.test(x.flrGbCdNm || '');
+      const no = Number(x.flrNo) || Number(String(x.flrNoNm || '').replace(/\D/g, '')) || 1;
+      const lv = under ? -no : no;
+      if (!by.has(lv)) by.set(lv, { lv, k: under ? `지하${no}층` : `${no}층`, zones: [] });
+      const label = String(x.etcPurps || x.mainPurpsCdNm || '').trim();
+      by.get(lv).zones.push({ kind: exKind(label), label, area: num(x.area) });
+    });
+    const floors = [...by.values()].map((f) => ({ ...f, area: f.zones.reduce((a, z) => a + z.area, 0) })).filter((f) => f.area > 0).sort((a, b) => a.lv - b.lv);
+    const heit = main ? num(main.heit) : 0, grnd = main ? Number(main.grndFlrCnt) || 0 : 0, ugrnd = main ? Number(main.ugrndFlrCnt) || 0 : 0;
+    const notes = [];
+    let fh = grnd && heit ? heit / grnd : null, fhEst = false;
+    if (fh && (fh < 2.4 || fh > 15)) { notes.push(`대장 높이 ${heit}m ÷ ${grnd}층 = ${fh.toFixed(1)}m로 층고로 보기 어려워 4.5m로 가정했습니다`); fh = null; }
+    if (!fh) { if (!notes.length) notes.push(heit ? '지상 층수가 비어 층고를 4.5m로 가정했습니다' : '건축물대장에 건물 높이가 없어 층고를 4.5m(공장 평균)로 가정했습니다'); fh = 4.5; fhEst = true; }
+    if (!floors.length) notes.unshift(`건축물대장에 이 건물의 층별개요가 없어 층별로 펼칠 수 없습니다${grnd ? ` — 표제부상 지상 ${grnd}층${ugrnd ? `·지하 ${ugrnd}층` : ''}만 확인됩니다` : ''}`);
+    const sumF = floors.reduce((a, f) => a + f.area, 0), tot = main ? num(main.totArea) : 0;
+    if (floors.length && tot && Math.abs(sumF - tot) / tot > 0.03) notes.push(`층별 면적 합계 ${Math.round(sumF).toLocaleString()}㎡가 대장 연면적 ${Math.round(tot).toLocaleString()}㎡와 다릅니다(대장 자체의 차이)`);
+    return { name: nm, dong: dong || (main && main.bldNm) || '', purpose: main ? `${main.mainPurpsCdNm || ''}${main.etcPurps ? ` · ${main.etcPurps}` : ''}` : '', strct: main ? main.strctCdNm || '' : '',
+      apr: main ? String(main.useAprDay || '').replace(/^(\d{4})(\d{2}).*/, '$1.$2') : '', arch: main ? num(main.archArea) : 0, tot, heit, grnd, ugrnd, fh, fhEst, floors, notes, others: titles.length - 1 };
+  })();
+  _exCache.set(addr, p);
+  p.catch(() => _exCache.delete(addr));
+  return p;
+}
+function exOpen(report) {
+  const M = report.meta || {};
+  const nm = stripCorp(M.vendor_name || '') || '조회 업체';
+  const unit = M.bld && M.bld.unit;
+  const myAddr = (M.bld && M.bld.queried) || M.visit_addr || '';
+  const targets = [{ id: 'mine', label: nm, addr: unit ? null : myAddr, blocked: unit ? '오피스형 건물(지식산업센터 등)의 호실 입주라 건물 전체를 층별로 펼치는 것은 의미가 없어 표시하지 않습니다' : (!myAddr ? '공장 주소가 확인되지 않아 건축물대장을 찾을 수 없습니다' : null) },
+    { id: 'ref', label: '한국콜마 세종', addr: KOLMAR_ADDR }];
+  let ov = document.getElementById('exOv');
+  if (!ov) {
+    ov = el('div', 'ex-ov'); ov.id = 'exOv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = `<div class="ex-h"><h3>층별로 펼쳐 보기</h3><div class="ex-tabs">${targets.map((t, i) => `<button type="button" data-ex="${t.id}" aria-pressed="${i === 0}">${esc(t.label)}</button>`).join('')}</div><button type="button" class="ex-x">닫기</button></div>`
+    + '<div class="ex-b"><div class="ex-view"><div class="ex-stage"></div><div class="ex-lbs"></div><p class="ex-msg" hidden></p><span class="ex-cap">끌어서 돌리기 · 휠 확대 · 층을 누르면 앞으로</span></div><div class="ex-side"></div></div>';
+  requestAnimationFrame(() => ov.classList.add('open'));
+  const stage = ov.querySelector('.ex-stage'), side = ov.querySelector('.ex-side'), msg = ov.querySelector('.ex-msg'), lbs = ov.querySelector('.ex-lbs');
+  let ctx = null, alive = true;
+  const close = () => { alive = false; ov.classList.remove('open'); if (ctx) ctx.dispose(); setTimeout(() => { if (!ov.classList.contains('open')) ov.innerHTML = ''; }, 260); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  ov.querySelector('.ex-x').addEventListener('click', close);
+  const say = (t) => { msg.hidden = !t; msg.innerHTML = t || ''; };
+  const show = async (id) => {
+    ov.querySelectorAll('[data-ex]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ex === id)));
+    const T = targets.find((t) => t.id === id);
+    if (ctx) { ctx.dispose(); ctx = null; }
+    lbs.innerHTML = ''; stage.innerHTML = '';
+    if (T.blocked) { say(esc(T.blocked)); side.innerHTML = `<h4>${esc(T.label)}</h4><p class="ex-m">층별 분해 보기를 할 수 없습니다.</p>`; return; }
+    say('건축물대장 층별개요를 불러오는 중…'); side.innerHTML = `<h4>${esc(T.label)}</h4>`;
+    let Mo, THREE;
+    try { [Mo, THREE] = await Promise.all([exModel(T.addr, T.label), exThree()]); }
+    catch (e) { if (alive) { say(`층별로 펼칠 수 없습니다 — ${esc(e && e.message || e)}`); side.innerHTML = `<h4>${esc(T.label)}</h4><p class="ex-m">${esc(T.addr || '')}</p>`; } return; }
+    if (!alive || !ov.querySelector(`[data-ex="${id}"][aria-pressed="true"]`)) return;
+    exSide(side, Mo, -99);
+    if (!Mo.floors.length) { say(esc(Mo.notes[0])); return; }
+    say(Mo.notes.length ? Mo.notes.map(esc).join('<br>') : '');
+    msg.classList.toggle('note', true);
+    ctx = exScene(THREE, stage, lbs, Mo, (i) => exSide(side, Mo, i));
+  };
+  ov.querySelector('.ex-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ex]'); if (b) show(b.dataset.ex); });
+  show(targets[0].blocked ? 'ref' : 'mine');
+}
+function exSide(side, Mo, sel) {
+  const f = Mo.floors[sel];
+  const head = `<h4>${esc(Mo.name)}${Mo.dong ? ` · ${esc(Mo.dong)}` : ''}</h4><p class="ex-m">${esc([Mo.strct, Mo.grnd ? `지상 ${Mo.grnd}층${Mo.ugrnd ? `·지하 ${Mo.ugrnd}층` : ''}` : '', Mo.heit ? `높이 ${Mo.heit}m` : '', `층고 ${Mo.fhEst ? '약 4.5m(가정)' : `약 ${Mo.fh.toFixed(1)}m(평균)`}`, Mo.apr ? `사용승인 ${Mo.apr}` : ''].filter(Boolean).join(' · '))}</p>`;
+  if (f) {
+    side.innerHTML = head + `<p class="ex-fl"><b>${esc(f.k)}</b> · ${Math.round(f.area).toLocaleString()}㎡ (약 ${Math.round(f.area / 3.3058).toLocaleString()}평) · 층고 ${Mo.fhEst ? '약 4.5m(가정)' : `약 ${Mo.fh.toFixed(1)}m`}</p>`
+      + f.zones.map((z) => `<div class="ex-z"><span><i style="background:${EX_COL[z.kind]}"></i>${esc(z.label || EX_NAME[z.kind])}</span><span>${z.area.toLocaleString()}㎡</span></div>`).join('')
+      + '<p class="ex-m">층을 다시 누르면 전체로 돌아갑니다.</p>';
+    return;
+  }
+  side.innerHTML = head + Mo.floors.slice().reverse().map((x) => `<div class="ex-z"><span><b>${esc(x.k)}</b> ${esc([...new Set(x.zones.map((z) => EX_NAME[z.kind]))].join(' · '))}</span><span>${Math.round(x.area).toLocaleString()}㎡</span></div>`).join('')
+    + (Mo.floors.length ? '<p class="ex-m">층 안의 색 구역은 대장 면적 비율로 나눈 표현이며 실제 실(室) 위치가 아닙니다. 건물은 건축면적과 같은 넓이의 직사각형으로 단순화했습니다.</p>' : '');
+}
+function exScene(THREE, stage, lbs, Mo, onPick) {
+  const S = 0.1, fh = Mo.fh, maxA = Math.max(...Mo.floors.map((f) => f.area));
+  const foot = Mo.arch || maxA, LW = Math.sqrt(foot * 2), LD = foot / LW;          // 2:1 직사각형
+  const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true }); ren.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  stage.appendChild(ren.domElement);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.1, 2000);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c2cc, 0.95)); const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(-20, 40, 25); scene.add(sun);
+  const edge = new THREE.LineBasicMaterial({ color: 0x1d2731, transparent: true, opacity: 0.5 });
+  const g0 = new THREE.Mesh(new THREE.PlaneGeometry(LW * S * 2.2, LD * S * 3), new THREE.MeshLambertMaterial({ color: 0xeef0ec, transparent: true, opacity: 0.85 }));
+  g0.rotation.x = -Math.PI / 2; g0.position.y = -0.01; scene.add(g0);
+  const plate = fh * S * 0.82;                                                           // 층고 비례 두께(층 사이 18%는 벌어진 틈)
+  const gap = Math.max(fh * S * 0.9, LW * S * 0.06);
+  const floors = Mo.floors.map((f, i) => {
+    const g = new THREE.Group(); const k = Math.sqrt(f.area / maxA); const w = LW * S * Math.max(0.3, k), d = LD * S * Math.max(0.3, k);
+    let x = -w / 2;
+    f.zones.forEach((z) => { const zw = w * (z.area / f.area); const geo = new THREE.BoxGeometry(Math.max(0.02, zw - 0.03), plate, d);
+      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: EX_COL[z.kind] })); m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge)); m.position.set(x + zw / 2, 0, (LD * S - d) / -2 * (k < 1 ? 1 : 0)); g.add(m); x += zw; });
+    const base = i * fh * S + plate / 2;
+    g.userData = { base, i, w }; g.position.y = base; scene.add(g); return g;
+  });
+  const H = Mo.floors.length * (fh * S + gap);
+  let yaw = -0.75, pitch = 0.5, dist = Math.max(LW * S * 2.2, H * 2.4), tDist = dist * 0.82, sel = -1, t0 = performance.now(), raf = 0, drag = null;
+  const LB = Mo.floors.map((f) => { const d = el('div', 'ex-lb'); d.innerHTML = `${esc(f.k)}<i>${esc([...new Set(f.zones.map((z) => EX_NAME[z.kind]))].join(' · '))}</i>`; lbs.appendChild(d); return d; });
+  const v = new THREE.Vector3();
+  const size = () => { const W = stage.clientWidth, Hh = stage.clientHeight; if (!W || !Hh) return; ren.setSize(W, Hh, false); ren.domElement.style.width = `${W}px`; ren.domElement.style.height = `${Hh}px`; cam.aspect = W / Hh; cam.updateProjectionMatrix(); };
+  const ro = new ResizeObserver(size); ro.observe(stage); size();
+  const cv = ren.domElement;
+  cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, yaw, pitch, moved: 0 }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => { if (!drag) return; drag.moved = Math.max(drag.moved, Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y)); yaw = drag.yaw - (e.clientX - drag.x) * 0.006; pitch = Math.max(0.12, Math.min(1.3, drag.pitch + (e.clientY - drag.y) * 0.004)); });
+  const ray = new THREE.Raycaster(), mv = new THREE.Vector2();
+  cv.addEventListener('pointerup', (e) => {
+    const was = drag; drag = null; if (!was || was.moved > 5) return;
+    const r = cv.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(mv, cam);
+    const hit = ray.intersectObjects(floors.flatMap((g) => g.children))[0]; if (!hit) return;
+    const i = floors.indexOf(hit.object.parent); sel = sel === i ? -1 : i; onPick(sel);
+  });
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); tDist = Math.max(dist * 0.3, Math.min(dist * 3, tDist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: false });
+  let cur = dist;
+  const ease = (x) => (x < 0 ? 0 : x > 1 ? 1 : 1 - Math.pow(1 - x, 3));
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frame = (now) => {
+    const ex = reduce ? 1 : ease((now - t0) / 1400);
+    floors.forEach((g, i) => { const ty = g.userData.base + ex * i * gap; g.position.y += (ty - g.position.y) * 0.12; g.position.z += ((sel === i ? LD * S * 0.35 : 0) - g.position.z) * 0.12; });
+    if (!drag && !reduce) yaw += 0.0016;
+    cur += (tDist - cur) * 0.08;
+    const cy = (H / 2) * ex + 0.5;
+    cam.position.set(Math.sin(yaw) * Math.cos(pitch) * cur, Math.sin(pitch) * cur + cy, Math.cos(yaw) * Math.cos(pitch) * cur); cam.lookAt(0, cy, 0);
+    ren.render(scene, cam);
+    const W = stage.clientWidth, Hh = stage.clientHeight;
+    floors.forEach((g, i) => { v.set(g.userData.w / 2, g.position.y, g.position.z).project(cam); LB[i].style.left = `${(v.x + 1) / 2 * W}px`; LB[i].style.top = `${(1 - v.y) / 2 * Hh}px`; LB[i].classList.toggle('on', ex > 0.6); });
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+  return { dispose: () => { cancelAnimationFrame(raf); ro.disconnect(); ren.dispose(); cv.remove(); } };
+}
+window.exOpen = exOpen;
