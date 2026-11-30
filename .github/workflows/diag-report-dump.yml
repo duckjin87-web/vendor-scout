@@ -1,0 +1,63 @@
+name: Dump a pre-visit report (print mockup data)
+
+# 배포 사이트에서 사전검증 리포트를 한 건 만들어, 인쇄 시안에 쓸 값(기본·역량·재무·인력·건축물대장·층별개요·
+# 판정·방문 체크)을 JSON으로 로그에 남긴다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      name: { description: '상호', required: true, type: string, default: '한국콜마' }
+
+permissions:
+  contents: read
+
+jobs:
+  dump:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Dump
+        env:
+          SITE: ${{ inputs.site }}
+          NAME: ${{ inputs.name }}
+        run: |
+          npm i -s playwright@1.56.1 2>&1 | tail -2
+          npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          cat > d.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' '));
+          const b = await chromium.launch();
+          const page = await b.newPage();
+          page.on('pageerror', (e) => n('pageerror ' + e.message));
+          await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
+          await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
+          await page.reload(); await page.waitForTimeout(2500);
+          const out = await page.evaluate(async (q) => {
+            const res = await liveLookup(q);
+            let rep = res.report;
+            if (!rep && res.candidates) { const c = res.candidates.find((x) => x.mfds) || res.candidates[0]; rep = await (c.mfds ? finishLiveMfds(q, c) : finishLive(q, { ...c, _lookup: c._lookup })); }
+            const m = rep.meta || {};
+            const kv = (arr) => (arr || []).map((x) => [x.key, x.value, x.grade, x.source, x.as_of]);
+            let flr = null;
+            try {
+              const addr = (m.bld && (m.bld.addr || m.bld.query)) || ((rep.basic || []).find((x) => /제조소|공장 주소|소재지/.test(x.key)) || {}).value;
+              if (typeof exModel === 'function' && addr) { const M = await exModel(addr, m.vendor_name); flr = M ? { dong: M.dong, purpose: M.purpose, strct: M.strct, apr: M.apr, arch: M.arch, tot: M.tot, heit: M.heit, grnd: M.grnd, ugrnd: M.ugrnd, fh: M.fh, fhEst: M.fhEst, notes: M.notes, others: M.others, floors: (M.floors || []).map((f) => ({ lv: f.lv, area: Math.round(f.area), zones: (f.zones || []).map((z) => [z.label, Math.round(z.area)]) })) } : null; }
+            } catch (e) { flr = { err: e.message }; }
+            let chk = []; try { chk = buildVisitChecklist(rep).slice(0, 14).map((i) => [i.pri, i.text]); } catch (e) { chk = [['err', e.message]]; }
+            let ev = []; try { ev = bizEvents(rep).map((e) => [e.d, e.label, e.kind]); } catch (e) { ev = [['err', e.message]]; }
+            let Q = null; try { Q = qualityGrade(rep); } catch {}
+            const bld = m.bld ? JSON.parse(JSON.stringify(m.bld, (k, v) => (Array.isArray(v) && v.length > 12 ? v.slice(0, 12) : v))) : null;
+            return {
+              name: m.vendor_name, at: m.query_at, grade: Q, basic: kv(rep.basic), capacity: kv(rep.capacity), finance: kv(rep.finance),
+              fh: rep.finance_history, health: rep.finance_health, workforce: m.workforce, mp: m.manpower ? { trend: m.manpower.trend, basis: m.manpower.npsBasis } : null,
+              bld, air: m.air ? (m.air.rows || []).slice(0, 6) : null, recalls: (rep.recalls || []).slice(0, 6), risk: rep.risk_flags, cross: (rep.crosscheck || []).slice(0, 12),
+              chk, ev, flr, news: ((rep.insights || {}).timeline || []).slice(0, 8).map((t) => [t.date, t.tag, t.title]),
+            };
+          }, process.env.NAME).catch((e) => ({ err: e.message }));
+          const s = JSON.stringify(out);
+          n(`길이 ${s.length}`);
+          for (let i = 0; i < s.length; i += 3500) n(`CHUNK${String(i / 3500).padStart(3, '0')} ${s.slice(i, i + 3500)}`);
+          await b.close();
+          JS
+          node d.mjs
