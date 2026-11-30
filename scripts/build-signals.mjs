@@ -144,6 +144,8 @@ async function insure(bz) {
 
 // ── 뉴스 — 상호가 제목에 있고 확장 낱말이 함께 있는 최근 90일 기사 ──
 const NEWS_RE = /증설|증축|신공장|공장\s*(?:신축|준공|착공|확장|가동|완공)|제\s*\d\s*공장|착공|준공|투자\s*(?:유치|확대|계획)|시설\s*투자|설비\s*투자|수주|공급\s*계약|수출\s*계약|생산\s*(?:능력|라인)\s*(?:확대|증설|확충)|캐파|CAPA|상장|IPO|인수|합병|M&A/i;
+// 같은 이름의 다른 업종 회사(양자컴퓨터 디웨이브 등)를 거르려고 화장품 맥락 낱말이 함께 있어야 센다
+const COS_RE = /화장품|코스메틱|뷰티|K-?뷰티|스킨케어|기초|색조|ODM|OEM|더마|선크림|마스크팩|에센스/i;
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'");
 async function news(name) {
   const key = String(name || '').replace(/\(주\)|㈜|주식회사|유한회사|농업회사법인/g, '').trim();
@@ -151,7 +153,7 @@ async function news(name) {
   const j = await proxy('naverNews', { query: `"${key}"`, display: '100', sort: 'date' });
   if (j && j.error) throw new Error(j.error);
   const hits = ((j && j.items) || []).map((x) => ({ d: ymd(Date.parse(x.pubDate) || now), t: strip(x.title), s: strip(x.description), l: x.originallink || x.link }))
-    .filter((x) => ago(x.d) <= 90 && x.t.replace(/\s/g, '').includes(key.replace(/\s/g, '')) && NEWS_RE.test(`${x.t} ${x.s}`));
+    .filter((x) => ago(x.d) <= 90 && x.t.replace(/\s/g, '').includes(key.replace(/\s/g, '')) && NEWS_RE.test(`${x.t} ${x.s}`) && COS_RE.test(`${x.t} ${x.s}`));
   const seen = new Set(); const uniq = hits.filter((x) => { const k = x.t.replace(/\W/g, '').slice(0, 24); if (seen.has(k)) return false; seen.add(k); return true; });
   return { n: uniq.length, top: uniq.slice(0, 3).map(({ d, t, l }) => ({ d, t: t.slice(0, 90), l })) };
 }
