@@ -705,7 +705,7 @@ function mkHtml(st) {
     const nowN = gone.filter((r) => r.now).length;
     h += `<details class="mk-gone"><summary>명단에서 빠진 업체 누적 ${gone.length}곳${nowN ? ` (이번 조회 ${nowN}곳)` : ''}${ren.length ? ` · 상호 변경 ${ren.length}곳` : ''}</summary>`
       + '<table class="mk-tbl"><thead><tr><th>빠진 날</th><th>업체</th><th>근거</th><th></th></tr></thead><tbody>'
-      + gone.map((r) => `<tr><td class="mk-d">${esc(r.g ? mkDay(r.g) : '—')}<small>허가 ${esc(mkDay(r.p))}</small></td><td><b class="mk-nm">${esc(r.n)}</b><small>${esc(grRegion(r.a))}</small></td>`
+      + gone.map((r) => `<tr><td class="mk-d">${esc(r.g ? mkDay(r.g) : '—')}<small>허가 ${esc(String(r.p || '').slice(0, 7).replace('-', '.') || '—')}</small></td><td><b class="mk-nm">${esc(r.n)}</b><small>${esc(grRegion(r.a))}</small></td>`
         + `<td class="mk-bs">${r.now ? '<span class="mk-b new">이번 조회</span>' : ''}<span class="mk-b gone">${r.gw === 'ned' ? '의약품안전나라 미등재' : '식약처 명단 제외'}</span>${r.nps != null ? `<span class="mk-b dim">국민연금 ${r.nps}명(${esc(grYmS(d.npsYm))})</span>` : ''}</td>`
         + `<td><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}">사전검증</button></td></tr>`).join('')
       + ren.map((r) => `<tr><td class="mk-d">—</td><td><b class="mk-nm">${esc(r.from)} → ${esc(r.to)}</b><small>${esc(grRegion(r.a))}</small></td>`
