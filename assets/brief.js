@@ -292,12 +292,12 @@ function printBriefA(report) {
     unit ? ['입주 호실', unitEx ? `${PY(unitEx)}평` : '확인 필요', `전용 ${unitEx ? `${N(unitEx)}㎡` : '— 오피스형 건물'}`]
       : Bd ? ['공장 연면적', `${PY(Bd.tot)}평`, `${N(Bd.tot)}㎡ · 건축 ${PY(Bd.arch)}평`] : ['공장 면적', '—', '건축물대장 미확인'],
   ];
-  const info = [['상호', name], ['대표자', bv('대표자')], ['사업자등록번호', bv('사업자등록번호')], ['법인등록번호', bv('법인등록번호')], ['사업자 상태', bv('사업자 상태')],
-    ['설립일', bv('설립일 / 등록일')], ['본점 주소', bv('본점주소')], ['제조업 허가', bv('제조업 등록')], ['책임판매업', bv('책임판매업 등록')], ['CGMP', cv('CGMP 적합업소') || bv('CGMP 적합업소') || '미등재'],
-    ['행정처분', bv('행정처분 (식약처)')], ['회생·파산', bv('법원 회생·파산 공고')], ['공장 연락처', cv('공장 연락처')], ['방문 거리', cv('방문 이동거리')],
+  const info = [['상호', name], ['대표자', bv('대표자')], ['사업자등록번호', bv('사업자등록번호')], ['사업자 상태', bv('사업자 상태')],
+    ['설립일', bv('설립일 / 등록일')], ['본점 주소', bv('본점주소')], ['제조업 허가', bv('제조업 등록')], ['책임판매업', bv('책임판매업 등록')], ['CGMP', String(cv('CGMP 적합업소') || bv('CGMP 적합업소') || '미등재').split(' · ')[0]],
+    ['공장 연락처', cv('공장 연락처')], ['방문 거리', cv('방문 이동거리')],
     ['용도지역', (() => { const Z = m.geo && m.geo.site && m.geo.site.uses && typeof sgZone === 'function' ? sgZone(m.geo.site.uses) : null; return Z ? `${Z.zone || ''}${Z.park ? ` · ${Z.park}` : ''}` : ''; })()]].filter((r) => r[1]);
-  const sites = (bv('공장/제조소 소재지') || '').split('\n').filter(Boolean);
-  const asks = buildVisitChecklist(report).filter((i) => !/확인되지 않았습니다/.test(i.text)).sort((a, b) => (a.pri === 'high' ? 0 : 1) - (b.pri === 'high' ? 0 : 1)).slice(0, 6)
+  const sites = (bv('공장/제조소 소재지') || '').split('\n').filter(Boolean).slice(0, 5);
+  const asks = buildVisitChecklist(report).filter((i) => !/확인되지 않았습니다/.test(i.text)).sort((a, b) => (a.pri === 'high' ? 0 : 1) - (b.pri === 'high' ? 0 : 1)).slice(0, 4)
     .map((i) => `<li><span class="pb-tag ${i.pri === 'high' ? 'h' : 'm'}">${i.pri === 'high' ? '중요' : '확인'}</span>${E(String(i.text).split(/ — /)[0].slice(0, 110))}</li>`).join('');
   const news = ((report.insights || {}).timeline || []).slice(0, 3).map((t) => `<li><span>${E(String(t.date || '').slice(5))}</span> ${E(bfClean(t.title).slice(0, 60))}</li>`).join('');
   const p1 = `<section class="pb-page">${band('Vendor Scout · 사전검증 실사 브리프')}
@@ -324,9 +324,9 @@ function printBriefA(report) {
       + `${unit ? `<tr><th>입주 호실</th><td>${unitEx ? `전용 ${N(unitEx)}㎡ · ${PY(unitEx)}평` : '전용면적 확인 필요'} — 오피스형 건물, 위 면적은 건물 전체</td></tr>` : ''}</tbody></table>`;
     if (bldgs.length) {
       bl = `<h3>건축물대장 동별 내역 <small>■ 최근 2년 안에 사용승인</small></h3><table class="pb-tbl"><thead><tr><th>동</th><th>용도</th><th>구조</th><th class="r">층</th><th class="r">건축㎡</th><th class="r">연면적㎡</th><th class="r">평</th><th class="r">사용승인</th></tr></thead><tbody>`
-        + bldgs.slice().sort((a, b) => (b.tot || 0) - (a.tot || 0)).slice(0, 12).map((b) => `<tr${recent(b.apr) ? ' class="new"' : ''}><td><b>${E((b.dong || b.name || '').trim() || '—')}</b></td><td>${E(b.etc && b.etc !== b.purpose ? `${b.purpose} · ${b.etc}` : b.purpose || '')}</td><td>${E(b.strct || '')}</td>`
+        + bldgs.slice().sort((a, b) => (b.tot || 0) - (a.tot || 0)).slice(0, 8).map((b) => `<tr${recent(b.apr) ? ' class="new"' : ''}><td><b>${E((b.dong || b.name || '').trim() || '—')}</b></td><td>${E(b.etc && b.etc !== b.purpose ? `${b.purpose} · ${b.etc}` : b.purpose || '')}</td><td>${E(b.strct || '')}</td>`
           + `<td class="r">${b.floors || '—'}${b.under ? `/B${b.under}` : ''}</td><td class="r">${N(b.arch, 1)}</td><td class="r">${N(b.tot, 1)}</td><td class="r">${PY(b.tot)}</td><td class="r">${ymd(b.apr) || '—'}</td></tr>`).join('')
-        + `</tbody></table>${bldgs.length > 12 ? `<p class="pb-note">면적 큰 순 12개 동 · 전체 ${bldgs.length}개 동</p>` : ''}`;
+        + `</tbody></table>${bldgs.length > 8 ? `<p class="pb-note">면적 큰 순 8개 동 · 전체 ${bldgs.length}개 동</p>` : ''}`;
     }
     const T = typeof truckAccess === 'function' ? truckAccess(Bd.plat, Bd.arch, collective) : null;
     const ST = { ok: '여유', tight: '빠듯', hard: '어려움' };
@@ -348,20 +348,20 @@ function printBriefA(report) {
   const airQ = ((m.air && m.air.rows) || []).filter((r) => r.atSite && r.product).map((r) => r.product)[0] || '';
   const capa = [airQ ? `${airQ} (대기 신고)` : '', ...F.capa.map((x) => `${x.v} (기사)`), ...(deepT.capa || []).filter((c) => /생산능력/.test(c.kind)).map((c) => `${c.kind.replace(' 생산능력', '')} ${c.value} (홈페이지)`)].filter(Boolean).slice(0, 3);
   const facts = [['제형', PL && PL.list ? PL.list.slice(0, 6).map((c) => c.name).join(', ') : ''], ['설비', equip.join(', ')], ['인증', certs.join(', ')], ['생산능력', capa.join(' · ')]].filter((r) => r[1]);
-  const cap = capRows.length || facts.length ? `<table class="pb-kv"><tbody>${[...capRows, ...facts].map((r) => `<tr><th>${E(r[0])}</th><td>${E(String(r[1]).slice(0, 160))}</td></tr>`).join('')}</tbody></table>` : '<p class="pb-note">생산역량 공개 자료 없음</p>';
+  const cap = capRows.length || facts.length ? `<table class="pb-kv"><tbody>${[...capRows, ...facts].slice(0, 8).map((r) => `<tr><th>${E(r[0])}</th><td>${E(String(r[1]).slice(0, 120))}</td></tr>`).join('')}</tbody></table>` : '<p class="pb-note">생산역량 공개 자료 없음</p>';
   // 홈페이지 분석
   const S = report._siteDeep, sd = S && S.data;
   const arr = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => (typeof x === 'object' ? (x.name || x.title || x.item || JSON.stringify(x)) : x));
   const hp = sd ? `<table class="pb-kv"><tbody>${[['사업 유형', arr(sd.business_type).join(', ')], ['품질·인증', arr(sd.quality_certifications).join(', ')], ['제형', arr(sd.product_categories).join(', ')], ['수출국', arr(sd.export_markets).join(', ')],
     ['대표 생산품', arr(sd.production_items).slice(0, 4).join(' · ')], ['생산 설비', arr(sd.equipment).slice(0, 8).join(', ')], ['생산 사업장', arr(sd.production_sites).slice(0, 3).join(' · ')], ['R&D', arr(sd.rnd_centers).slice(0, 2).join(' · ')], ['특이사항', arr(sd.notable).slice(0, 2).join(' · ')]]
-    .filter((r) => r[1]).map((r) => `<tr><th>${E(r[0])}</th><td>${E(String(r[1]).slice(0, 180))}</td></tr>`).join('')}</tbody></table>${S.base ? `<p class="pb-note">출처 ${E(domainOf(S.base))}${S.pages && S.pages.length > 1 ? ` 외 ${S.pages.length - 1}개 페이지` : ''} · 홈페이지 게재 정보(참고용)</p>` : ''}`
+    .filter((r) => r[1]).slice(0, 7).map((r) => `<tr><th>${E(r[0])}</th><td>${E(String(r[1]).slice(0, 120))}</td></tr>`).join('')}</tbody></table>${S.base ? `<p class="pb-note">출처 ${E(domainOf(S.base))}${S.pages && S.pages.length > 1 ? ` 외 ${S.pages.length - 1}개 페이지` : ''} · 홈페이지 게재 정보(참고용)</p>` : ''}`
     : `<p class="pb-note">${S && S.loading ? '홈페이지 분석 중 — 끝난 뒤 다시 인쇄하면 포함됩니다.' : S && S.err ? `홈페이지 분석 실패 — ${E(S.err)}` : '홈페이지 심층분석을 아직 실행하지 않았습니다. 화면의 「홈페이지 심층분석」을 실행한 뒤 인쇄하면 이 칸에 들어갑니다.'}</p>`;
   // 제조소별 인력·대기배출
   const air = (m.air && m.air.rows) || [];
   const mfgSites = W && W.sites ? W.sites.filter((s) => s.role === 'mfg') : [];
   const siteRows = mfgSites.map((s) => { const a = air.find((x) => x.atSite && !x.isClosed && roadKeyOf && roadKeyOf(x.addr) && roadKeyOf(x.addr) === roadKeyOf(s.addr)); return [s.name, s.addr, s.cnt, a ? `${a.kind || ''}${a.product ? ` · ${a.product}` : ''}${a.days ? ` · 연 ${a.days}일×${a.hours || '?'}시간` : ''}` : '']; });
   air.filter((a) => a.atSite && !a.isClosed && !siteRows.some((r) => r[3] && r[1] && roadKeyOf(r[1]) === roadKeyOf(a.addr))).forEach((a) => siteRows.push([a.name, a.addr, null, `${a.kind || ''}${a.product ? ` · ${a.product}` : ''}${a.days ? ` · 연 ${a.days}일×${a.hours || '?'}시간` : ''}`]));
-  const siteTbl = siteRows.length ? `<h3>제조소별 인력 · 대기배출</h3><table class="pb-tbl"><thead><tr><th>사업장</th><th>주소</th><th class="r">상시근로자</th><th>대기배출 신고</th></tr></thead><tbody>${siteRows.slice(0, 7).map((r) => `<tr><td>${E(r[0])}</td><td>${E(r[1])}</td><td class="r">${r[2] == null ? '—' : `${N(r[2])}명`}</td><td>${E(r[3] || '—')}</td></tr>`).join('')}</tbody></table>` : '';
+  const siteTbl = siteRows.length ? `<h3>제조소별 인력 · 대기배출</h3><table class="pb-tbl"><thead><tr><th>사업장</th><th>주소</th><th class="r">상시근로자</th><th>대기배출 신고</th></tr></thead><tbody>${siteRows.slice(0, 5).map((r) => `<tr><td>${E(r[0])}</td><td>${E(r[1])}</td><td class="r">${r[2] == null ? '—' : `${N(r[2])}명`}</td><td>${E(r[3] || '—')}</td></tr>`).join('')}</tbody></table>` : '';
   const p2 = `<section class="pb-page">${band(`공장 · 생산역량${Bd && (Bd.queried || Bd.road) ? ` — ${E(Bd.queried || Bd.road)}` : ''}`)}
     <div class="pb-two"><div><h3>공장 면적 (건축물대장)</h3>${area || '<p class="pb-note">건축물대장 면적 미확인 — 공장 면적 탭에서 주소를 바로잡은 뒤 인쇄하세요.</p>'}</div>
       <div><h3>화물차 입차</h3>${truck || '<p class="pb-note">면적 자료가 없어 가늠하지 못했습니다.</p>'}</div></div>
