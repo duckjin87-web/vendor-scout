@@ -127,6 +127,33 @@ async function nedrugAddrs(name) {
   return [...new Set(src.flatMap(splitSites))].filter((a) => /\d/.test(a)).slice(0, 8);
 }
 
+// 의약품안전나라 화장품제조업 전체 목록 — 공개 API는 폐업·취소된 업체를 한동안 남겨 둔다
+// (2026-11-30 확인: API 4,155곳 중 10곳이 의약품안전나라에 없음, 반대 경우 0곳). 사이트 목록을 기준으로 삼는다.
+async function nedrugList() {
+  const UA = { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36' } };
+  const txt = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const page = async (p) => (await fetchOk(`${NEDRUG}/pbp/CCBBA01/getList?searchYn=true&page=${p}&limit=100&cobCode=V&sort=&sortOrder=`, UA, 3)).text();
+  const rows = (h) => [...h.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => {
+    const href = (m[1].match(/href=["']([^"']*getItem[^"']*)["']/i) || [])[1];
+    if (!href) return null;
+    const tds = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((x) => txt(x[1]));
+    return { seq: (href.match(/entpSeq=(\d+)/) || [])[1] || '', n: tds[1] || '', ind: tds[2] || '', p: d8(tds[3]), a: tds[4] || '' };
+  }).filter((r) => r && r.seq);
+  const first = await page(1);
+  const total = Number(((txt(first).match(/총\s*([\d,]+)\s*건/) || [])[1] || '').replace(/,/g, '')) || 0;
+  if (!total) throw new Error('총 건수를 읽지 못함');
+  const all = rows(first);
+  const pages = Math.ceil(total / 100);
+  for (let p = 2; p <= pages; p += 4) {
+    const got = await Promise.all([p, p + 1, p + 2, p + 3].filter((x) => x <= pages).map(page));
+    got.forEach((h) => all.push(...rows(h)));
+  }
+  const map = new Map(all.filter((r) => /제조/.test(r.ind) || !r.ind).map((r) => [r.seq, r]));
+  // 목록을 거의 다 받았을 때만 쓴다 — 덜 받으면 받지 못한 쪽 업체가 전부 '빠짐'으로 잡힌다
+  if (map.size < total * 0.995) throw new Error(`목록을 다 받지 못함 (${map.size}/${total})`);
+  return { map, total };
+}
+
 export async function main() {
   if (!KEY) { notice('제조업 명단: DATA_GO_KR_API_KEY가 없어 건너뜀'); return; }
   fs.mkdirSync(OUT, { recursive: true });
@@ -143,25 +170,43 @@ export async function main() {
     byBz.get(bz).push({ seq: String(x.ENTP_SEQ || ''), sale: /판매/.test(String(x.INDUTY || '')), p: d8(x.ENTP_PERMIT_DATE) });
   });
   log(`명단 ${all.length}/${total} · 제조 ${makers.length}`);
+  let ned = null, nedListErr = '';
+  try { ned = await nedrugList(); log(`의약품안전나라 ${ned.total}곳`); } catch (e) { nedListErr = e.message; log(`의약품안전나라 목록 실패: ${e.message}`); }
+  const GRACE = ymd(now - 14 * DAY).replace(/-/g, '');   // 갓 허가된 곳은 사이트 반영이 늦을 수 있어 2주 유예
 
   const prev = readJson('makers-ledger.json');
   const base = !prev || !prev.firms;                     // 첫 실행 — 비교 대상이 없어 '이번 조회 추가'를 세지 않는다
   const firms = base ? {} : prev.firms;
   const idOf = (x) => String(x.ENTP_SEQ || '') || `${String(x.BIZRNO || '').replace(/\D/g, '')}|${nk(x.ENTP_NAME)}`;
   const cur = new Set();
-  const added = [], renamed = [];
-  makers.forEach((x) => {
-    const id = idOf(x); cur.add(id);
-    const bz = String(x.BIZRNO || '').replace(/\D/g, '');
-    const rec = { n: String(x.ENTP_NAME || '').trim(), bz, a: String(x.FACTORY_ADDR || '').trim(), p: d8(x.ENTP_PERMIT_DATE) };
+  const added = [], renamed = [], nedGone = [];
+  const take = (id, rec) => {
+    cur.add(id);
     const old = firms[id];
     if (!old) { firms[id] = { ...rec, f: today, l: today }; if (!base) added.push(id); return; }
-    if (old.g) { delete old.g; old.back = today; if (!base) added.push(id); }       // 빠졌다가 다시 들어옴
-    if (nk(old.n) !== nk(rec.n)) { old.on = old.n; old.rn = today; renamed.push(id); }
-    Object.assign(old, rec, { l: today });
+    if (old.g) { delete old.g; delete old.gw; old.back = today; if (!base) added.push(id); }       // 빠졌다가 다시 들어옴
+    if (rec.n && nk(old.n) !== nk(rec.n)) { old.on = old.n; old.rn = today; renamed.push(id); }
+    Object.assign(old, Object.fromEntries(Object.entries(rec).filter(([, v]) => v)), { l: today });
+  };
+  makers.forEach((x) => {
+    const id = idOf(x);
+    const bz = String(x.BIZRNO || '').replace(/\D/g, '');
+    const rec = { n: String(x.ENTP_NAME || '').trim(), bz, a: String(x.FACTORY_ADDR || '').trim(), p: d8(x.ENTP_PERMIT_DATE) };
+    // 공개 API엔 남아 있지만 의약품안전나라 목록에서 내려간 업체 — 폐업·허가 취소 추정
+    if (ned && !ned.map.has(id) && rec.p && rec.p < GRACE) {
+      const old = firms[id];
+      if (!old) { firms[id] = { ...rec, f: today, l: today, g: today, gw: 'ned' }; return; }
+      Object.assign(old, rec);
+      if (!old.g) { old.g = today; old.gw = 'ned'; nedGone.push(id); }
+      return;
+    }
+    take(id, rec);
   });
-  const removed = Object.keys(firms).filter((id) => !cur.has(id) && !firms[id].g);
-  removed.forEach((id) => { firms[id].g = today; });
+  // 반대로 의약품안전나라엔 있는데 공개 API엔 아직 없는 업체(사이트가 더 빨리 반영) — 사이트 정보로 넣는다
+  const nedOnly = [];
+  if (ned) ned.map.forEach((r, id) => { if (cur.has(id)) return; nedOnly.push(id); take(id, { n: r.n, a: r.a, p: r.p, src: 'ned' }); if (!firms[id].bz) firms[id].bz = ''; });
+  const removed = [...Object.keys(firms).filter((id) => !cur.has(id) && !firms[id].g), ...nedGone.filter((id) => !cur.has(id))];
+  removed.forEach((id) => { if (!firms[id].g) { firms[id].g = today; firms[id].gw = 'api'; } });
   // 같은 사업자번호가 빠지고 새로 들어왔으면 '빠짐+추가'가 아니라 상호·기록 변경이다
   const addedBz = new Map(added.map((id) => [firms[id].bz, id]));
   const pairs = [];
@@ -232,7 +277,11 @@ export async function main() {
     };
   };
   const recent = [...showIds].map(view).sort((a, b) => String(b.p).localeCompare(String(a.p)) || a.n.localeCompare(b.n));
-  const gone = removedReal.map((id) => { const v = view(id); return { ...v, last: prev && prev.at ? prev.at : null }; });
+  // 빠진 업체는 누적으로 — 상호 변경(같은 사업자번호로 다시 들어옴)은 빼고, 최근에 빠진 순
+  const gone = Object.entries(firms).filter(([, r]) => r.g && !r.to)
+    .sort((a, b) => b[1].g.localeCompare(a[1].g) || String(b[1].p).localeCompare(String(a[1].p)))
+    .slice(0, 400).map(([id, r]) => ({ ...view(id), g: r.g, gw: r.gw || 'api', last: r.l || null, now: r.g === today || undefined }));
+  const goneAll = Object.values(firms).filter((r) => r.g && !r.to).length;
   const renames = pairs.map(([o, n]) => ({ from: firms[o].n, to: firms[n].n, a: firms[n].a }))
     .concat(renamed.map((id) => ({ from: firms[id].on, to: firms[id].n, a: firms[id].a })));
 
@@ -242,17 +291,19 @@ export async function main() {
   const monthly = months.map((ym) => ({ ym, n: live.filter(([, r]) => r.p.startsWith(ym.replace('-', ''))).length }));
   const cnt = (n) => live.filter(([, r]) => r.p >= since(n)).length;
 
-  const runs = [...((prev && prev.runs) || []), { at: today, total: live.length, added: addedReal.length, removed: removedReal.length, renamed: renames.length, base }].slice(-104);
+  const runs = [...((prev && prev.runs) || []), { at: today, total: live.length, added: addedReal.length, removed: removedReal.length, renamed: renames.length, ned: ned ? ned.total : null, base }].slice(-104);
   const doc = {
     builtAt: new Date(now).toISOString(), at: today, prevAt: base ? null : prev.at, base,
-    source: '식약처 화장품 제조업 허가 명단(공개 API) · 번지 주소 의약품안전나라 · 인원 국민연금 월간 파일',
+    source: '식약처 화장품 제조업 허가 명단(공개 API) · 의약품안전나라 화장품제조업 목록(대조) · 인원 국민연금 월간 파일',
+    ned: ned ? { total: ned.total, apiOnly: Object.values(firms).filter((r) => r.g && r.gw === 'ned').length, nedOnly: nedOnly.length } : { err: nedListErr },
     npsYm: snap ? snap.ym : null, gmpOk: !!gmp, gmpN: gmp ? gmp.n : null, jobsAt: jobs ? jobs.builtAt : null,
-    total: live.length, counts: { d30: cnt(30), d90: cnt(90), d365: cnt(365), added: addedReal.length, removed: removedReal.length, renamed: renames.length },
+    total: live.length, counts: { d30: cnt(30), d90: cnt(90), d365: cnt(365), added: addedReal.length, removed: removedReal.length, removedAll: goneAll, renamed: renames.length },
     monthly, recent, removed: gone, renames, runs: runs.slice(-12),
   };
   fs.writeFileSync(path.join(OUT, 'makers-ledger.json'), JSON.stringify({ v: 1, at: today, runs, firms }));
   fs.writeFileSync(path.join(OUT, 'makers.json'), JSON.stringify(doc));
   notice(`제조업 명단 ${live.length}곳${base ? ' (첫 실행 — 기준 명단 저장)' : ` · 지난 조회(${prev.at}) 대비 추가 ${addedReal.length} · 빠짐 ${removedReal.length} · 상호변경 ${renames.length}`}`
+    + ` · 의약품안전나라 ${ned ? `${ned.total}곳(API에만 남은 곳 이번 ${nedGone.length} · 사이트에만 ${nedOnly.length})` : `대조 못 함(${nedListErr})`} · 누적 빠짐 ${goneAll}`
     + ` · CGMP 목록 ${gmp ? `${gmp.n}건(전체 명단 중 적합 ${live.filter(([, r]) => gmp.names.has(nk(r.n))).length}곳 · 신규 중 ${recent.filter((r) => r.gmp).length}곳)` : '조회 실패'}`
     + ` · 최근 30일 허가 ${doc.counts.d30} · 번지 보강 이번 ${nedOk}곳(신규 ${need.length} + 메우기 ${backfill.length} 시도) · 누적 ${adN}/${live.length}${nedErr ? ` (중단: ${nedErr})` : ''}`);
 }

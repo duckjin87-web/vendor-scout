@@ -560,7 +560,8 @@ async function mkLiveScan(repaint) {
     const makers = all.filter((x) => x && /제조/.test(String(x.INDUTY || '')) && !/판매/.test(String(x.INDUTY || '')));
     const idOf = (x) => String(x.ENTP_SEQ || '') || `${String(x.BIZRNO || '').replace(/\D/g, '')}|${nk(x.ENTP_NAME)}`;
     const cur = new Set(makers.map(idOf));
-    const added = makers.filter((x) => !known.has(idOf(x)) || (firms[idOf(x)] && firms[idOf(x)].g))
+    // 의약품안전나라에서 내려간 업체(gw:'ned')는 공개 API에 남아 있어도 다시 들어온 것으로 치지 않는다
+    const added = makers.filter((x) => !known.has(idOf(x)) || (firms[idOf(x)] && firms[idOf(x)].g && firms[idOf(x)].gw !== 'ned'))
       .map((x) => ({ id: idOf(x), n: String(x.ENTP_NAME || '').trim(), a: String(x.FACTORY_ADDR || '').trim(), p: iso(d8(x.ENTP_PERMIT_DATE)), bz: String(x.BIZRNO || '').replace(/\D/g, '') || null, add: true, live: true }))
       .sort((a, b) => String(b.p || '').localeCompare(String(a.p || '')));
     // 빠짐은 명단을 거의 다 받았을 때만 센다 — 한 쪽이라도 못 받으면 그 쪽 업체가 전부 빠진 것처럼 보인다
@@ -653,7 +654,13 @@ function mkHtml(st) {
     + `<button type="button" class="gr-tile mk-t new" data-mk-view="add" aria-selected="${st.view === 'add'}"><span>${Lv.at ? '현시점 기준 추가' : '이번 조회에 추가'}</span><b>${d.base && !Lv.at ? '—' : `+${c.added + ((Lv.added || []).length)}`}</b>`
     + `<small>${Lv.at ? `주간 집계 ${c.added} + 방금 대조 ${Lv.added.length}` : d.base ? '다음 조회부터 집계' : '지난 조회 이후 명단에 새로 생김'}</small></button>`
     + `<button type="button" class="gr-tile mk-t" data-mk-view="d30" aria-selected="${st.view === 'd30'}"><span>최근 30일 신규 허가</span><b>${c.d30}</b><small>90일 ${c.d90} · 1년 ${c.d365}</small></button>`
-    + `<div class="gr-tile mk-t gone"><span>명단에서 빠짐</span><b>${d.base ? '—' : (c.removed ? `−${c.removed}` : '0')}</b><small>${c.renamed ? `상호 변경 ${c.renamed}곳 별도` : '폐업·취소 추정'}</small></div></div>`;
+    + `<div class="gr-tile mk-t gone"><span>명단에서 빠짐 <i>누적</i></span><b>${d.base ? '—' : `−${(c.removedAll ?? c.removed) || 0}`}</b><small>이번 조회 ${c.removed ? `−${c.removed}` : '0'}${c.renamed ? ` · 상호 변경 ${c.renamed}곳 별도` : ''} · 폐업·취소 추정</small></div></div>`;
+  const N = d.ned || {};
+  if (N.total) {
+    const diff = d.total - N.total;
+    h += `<p class="gr-sub mk-ned">의약품안전나라 화장품제조업 <b>${N.total.toLocaleString()}곳</b>과 대조 — ${diff === 0 ? '<b>일치</b>' : `차이 ${diff > 0 ? '+' : ''}${diff}곳`}`
+      + `${N.apiOnly ? ` · 공개 API엔 남았지만 사이트에서 내려간 ${N.apiOnly}곳은 「빠짐」에 포함` : ''}${N.nedOnly ? ` · 사이트에 먼저 올라온 ${N.nedOnly}곳 반영` : ''}</p>`;
+  } else if (N.err) h += `<p class="gr-sub mk-ned">의약품안전나라 대조 못 함 — ${esc(N.err)} (공개 API 명단 기준)</p>`;
   h += `<div class="mk-sec">월별 신규 허가 <i>허가일 기준 · 최근 13개월 · 이번 달은 ${esc(d.at.slice(8))}일까지</i></div>`
     + `<div class="mk-chart">${mkBars(d.monthly || [], mkState.cw || 640)}</div>`;
   // ── 새로 들어온 업체 ──
@@ -691,13 +698,15 @@ function mkHtml(st) {
     // 빠진 업체 가운데 거래 중(저장)인 곳이 있으면 놓치면 안 된다 — 한 번에 대조
     if (gone.length) {
       const hit = st.lossHit;
-      h += `<div class="mk-loss"><span><b>빠진 업체 ${gone.length}곳</b> 가운데 저장업체가 있는지 확인하세요 <small>폐업·허가 취소 추정</small></span>`
+      h += `<div class="mk-loss"><span><b>빠진 업체 누적 ${gone.length}곳</b> 가운데 저장업체가 있는지 확인하세요 <small>폐업·허가 취소 추정</small></span>`
         + (hit == null ? '<button type="button" class="nb-btn sm" data-mk-loss>저장업체와 대조</button>'
           : `<span class="mk-loss-r${hit.length ? ' bad' : ''}">${hit.length ? `저장업체 ${hit.length}곳 해당 — ${hit.map(esc).join(', ')}` : '저장업체 해당 없음'}</span>`) + '</div>';
     }
-    h += `<details class="mk-gone"><summary>명단에서 빠진 업체 ${gone.length}곳${ren.length ? ` · 상호 변경 ${ren.length}곳` : ''} — 직전 조회(${esc(d.prevAt || '')})에는 있었음</summary><table class="mk-tbl"><tbody>`
-      + gone.map((r) => `<tr><td class="mk-d">${esc(mkDay(r.p))}</td><td><b class="mk-nm">${esc(r.n)}</b><small>${esc(grRegion(r.a))}</small></td>`
-        + `<td class="mk-bs"><span class="mk-b gone">명단 제외</span>${r.nps != null ? `<span class="mk-b dim">국민연금 ${r.nps}명(${esc(grYmS(d.npsYm))})</span>` : ''}</td>`
+    const nowN = gone.filter((r) => r.now).length;
+    h += `<details class="mk-gone"><summary>명단에서 빠진 업체 누적 ${gone.length}곳${nowN ? ` (이번 조회 ${nowN}곳)` : ''}${ren.length ? ` · 상호 변경 ${ren.length}곳` : ''}</summary>`
+      + '<table class="mk-tbl"><thead><tr><th>빠진 날</th><th>업체</th><th>근거</th><th></th></tr></thead><tbody>'
+      + gone.map((r) => `<tr><td class="mk-d">${esc(r.g ? mkDay(r.g) : '—')}<small>허가 ${esc(mkDay(r.p))}</small></td><td><b class="mk-nm">${esc(r.n)}</b><small>${esc(grRegion(r.a))}</small></td>`
+        + `<td class="mk-bs">${r.now ? '<span class="mk-b new">이번 조회</span>' : ''}<span class="mk-b gone">${r.gw === 'ned' ? '의약품안전나라 미등재' : '식약처 명단 제외'}</span>${r.nps != null ? `<span class="mk-b dim">국민연금 ${r.nps}명(${esc(grYmS(d.npsYm))})</span>` : ''}</td>`
         + `<td><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}">사전검증</button></td></tr>`).join('')
       + ren.map((r) => `<tr><td class="mk-d">—</td><td><b class="mk-nm">${esc(r.from)} → ${esc(r.to)}</b><small>${esc(grRegion(r.a))}</small></td>`
         + `<td class="mk-bs"><span class="mk-b warn">상호 변경</span><span class="mk-b dim">사업자번호 동일</span></td>`
@@ -705,7 +714,7 @@ function mkHtml(st) {
       + '</tbody></table></details>';
   }
   h += `<p class="gr-foot">출처: ${esc(d.source)}. 「이번 조회 추가」는 직전 조회의 누적 명단에 없던 업체입니다(식약처 업체 일련번호 기준). `
-    + '사업자번호가 같은 채 상호만 바뀐 업체는 신규·빠짐으로 세지 않고 「상호 변경」으로 따로 봅니다. 명단에 폐업 표시가 없어 「빠짐」은 폐업·허가 취소를 추정한 것입니다. '
+    + '사업자번호가 같은 채 상호만 바뀐 업체는 신규·빠짐으로 세지 않고 「상호 변경」으로 따로 봅니다. 명단에 폐업 표시가 없어 「빠짐」은 폐업·허가 취소를 추정한 것이며, 한 번 빠진 업체는 누적으로 계속 보여 줍니다. 공개 API는 폐업 업체를 한동안 남겨 두므로 매 조회 때 의약품안전나라 목록과 대조해 사이트에서 내려간 곳도 「빠짐」으로 셉니다. '
     + `소재지는 공개 API가 시·군까지만 주어, 신규 업체는 의약품안전나라 목록의 번지 주소로 보강합니다. 국민연금 인원은 ${esc(grYm(d.npsYm) || '최근')} 월간 파일 기준이며, 허가 직후 업체는 대부분 미가입(직원 3인 미만 또는 반영 전)입니다.</p>`;
   return h;
 }
