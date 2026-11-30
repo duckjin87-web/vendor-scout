@@ -263,7 +263,8 @@ export async function main() {
     let bPts = 0, bBest = null;
     ((B && B.ev) || []).forEach((e) => {
       const since = (dd) => (dd && r.p && d8(dd) >= r.p ? ago(dd) : Infinity);   // 이 업체가 허가받은 뒤의 일만
-      const kic = /지식산업|아파트형/.test(e.use) ? 0.5 : 1;
+      // 지식산업센터는 절반, 작은 부속동(경비실·창고 100㎡ 미만)은 빼고 500㎡ 미만은 절반
+      const kic = (/지식산업|아파트형/.test(e.use) ? 0.5 : 1) * (e.area && e.area < 100 ? 0 : e.area && e.area < 500 ? 0.5 : 1);
       const cand = [];
       if (!e.apr && (e.stc || e.pms)) { const a = since(e.stc || e.pms); if (a <= 365) cand.push([25, e.stc ? '착공' : '허가', e.stc || e.pms]); else if (a <= 730) cand.push([12, e.stc ? '착공' : '허가', e.stc || e.pms]); }
       if (e.apr) { const a = since(e.apr); if (a <= 365) cand.push([20, '사용승인', e.apr]); else if (a <= 730) cand.push([10, '사용승인', e.apr]); }
