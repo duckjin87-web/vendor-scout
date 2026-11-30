@@ -246,7 +246,9 @@ window.addEventListener('beforeprint', () => {
   if (!r || !r.meta) return;
   let el2 = document.getElementById('printSheet');
   if (!el2) { el2 = document.createElement('div'); el2.id = 'printSheet'; document.body.appendChild(el2); }
-  try { el2.innerHTML = printSheetHtml(r); document.body.classList.add('print-sum'); } catch (e) { document.body.classList.remove('print-sum'); }
+  // A안 실사 브리프(2쪽) — 실패하면 예전 한 장 요약
+  try { el2.innerHTML = ''; el2.appendChild(printBriefA(r)); document.body.classList.add('print-sum'); }
+  catch (e) { try { el2.innerHTML = printSheetHtml(r); document.body.classList.add('print-sum'); } catch { document.body.classList.remove('print-sum'); } }
 });
 window.addEventListener('afterprint', () => { document.body.classList.remove('print-sum'); const x = document.getElementById('printSheet'); if (x) x.innerHTML = ''; });
 
@@ -292,9 +294,10 @@ function printBriefA(report) {
   ];
   const info = [['상호', name], ['대표자', bv('대표자')], ['사업자등록번호', bv('사업자등록번호')], ['법인등록번호', bv('법인등록번호')], ['사업자 상태', bv('사업자 상태')],
     ['설립일', bv('설립일 / 등록일')], ['본점 주소', bv('본점주소')], ['제조업 허가', bv('제조업 등록')], ['책임판매업', bv('책임판매업 등록')], ['CGMP', cv('CGMP 적합업소') || bv('CGMP 적합업소') || '미등재'],
-    ['행정처분', bv('행정처분 (식약처)')], ['회생·파산', bv('법원 회생·파산 공고')]].filter((r) => r[1]);
+    ['행정처분', bv('행정처분 (식약처)')], ['회생·파산', bv('법원 회생·파산 공고')], ['공장 연락처', cv('공장 연락처')], ['방문 거리', cv('방문 이동거리')],
+    ['용도지역', (() => { const Z = m.geo && m.geo.site && m.geo.site.uses && typeof sgZone === 'function' ? sgZone(m.geo.site.uses) : null; return Z ? `${Z.zone || ''}${Z.park ? ` · ${Z.park}` : ''}` : ''; })()]].filter((r) => r[1]);
   const sites = (bv('공장/제조소 소재지') || '').split('\n').filter(Boolean);
-  const asks = buildVisitChecklist(report).sort((a, b) => (a.pri === 'high' ? 0 : 1) - (b.pri === 'high' ? 0 : 1)).slice(0, 6)
+  const asks = buildVisitChecklist(report).filter((i) => !/확인되지 않았습니다/.test(i.text)).sort((a, b) => (a.pri === 'high' ? 0 : 1) - (b.pri === 'high' ? 0 : 1)).slice(0, 6)
     .map((i) => `<li><span class="pb-tag ${i.pri === 'high' ? 'h' : 'm'}">${i.pri === 'high' ? '중요' : '확인'}</span>${E(String(i.text).split(/ — /)[0].slice(0, 110))}</li>`).join('');
   const news = ((report.insights || {}).timeline || []).slice(0, 3).map((t) => `<li><span>${E(String(t.date || '').slice(5))}</span> ${E(bfClean(t.title).slice(0, 60))}</li>`).join('');
   const p1 = `<section class="pb-page">${band('Vendor Scout · 사전검증 실사 브리프')}
@@ -337,7 +340,14 @@ function printBriefA(report) {
   const capKeys = ['자체 제조 근거', '대기 배출시설 신고', '제조소 추정 근무 인원', '기능성 보고품목 수', '신고 제형 분포', '취급 기능성 종류', '보고품목 연도별 추이', '보고품목 상 반복 브랜드'];
   const capRows = capKeys.map((k) => [k, cv(k)]).filter((r) => r[1]);
   let F = { capa: [], equip: [], cert: [] }; try { F = bfFacts(report); } catch { /* 없음 */ }
-  const facts = [['생산능력(기사)', F.capa.map((x) => x.v).slice(0, 3).join(' · ')], ['설비(기사)', F.equip.map((x) => x.v).slice(0, 6).join(', ')], ['인증(기사)', F.cert.map((x) => x.v).slice(0, 4).join(', ')]].filter((r) => r[1]);
+  const deepT = (report._siteDeep && report._siteDeep.data && report._siteDeep.data.tabs) || {};
+  const PL = typeof productLines === 'function' ? (() => { try { return productLines(report); } catch { return null; } })() : null;
+  const equip = [...new Set([...(deepT.equipTerms || []).flatMap((g) => g.terms.map((t) => t.replace(/\s*\(이미지\)$/, ''))), ...F.equip.map((x) => x.v)])].slice(0, 8);
+  const cgOk = !!cv('CGMP 적합업소');
+  const certs = [...new Set([cgOk ? 'CGMP 적합(식약처)' : '', ...F.cert.map((x) => x.v.replace(/\s*\(.*\)$/, '')), ...(deepT.cert || []).filter((c) => c.level === 'own').map((c) => c.label.replace(/\s*\(.*\)$/, ''))].filter((x) => x && !(cgOk && x === 'CGMP')))].slice(0, 6);
+  const airQ = ((m.air && m.air.rows) || []).filter((r) => r.atSite && r.product).map((r) => r.product)[0] || '';
+  const capa = [airQ ? `${airQ} (대기 신고)` : '', ...F.capa.map((x) => `${x.v} (기사)`), ...(deepT.capa || []).filter((c) => /생산능력/.test(c.kind)).map((c) => `${c.kind.replace(' 생산능력', '')} ${c.value} (홈페이지)`)].filter(Boolean).slice(0, 3);
+  const facts = [['제형', PL && PL.list ? PL.list.slice(0, 6).map((c) => c.name).join(', ') : ''], ['설비', equip.join(', ')], ['인증', certs.join(', ')], ['생산능력', capa.join(' · ')]].filter((r) => r[1]);
   const cap = capRows.length || facts.length ? `<table class="pb-kv"><tbody>${[...capRows, ...facts].map((r) => `<tr><th>${E(r[0])}</th><td>${E(String(r[1]).slice(0, 160))}</td></tr>`).join('')}</tbody></table>` : '<p class="pb-note">생산역량 공개 자료 없음</p>';
   // 홈페이지 분석
   const S = report._siteDeep, sd = S && S.data;
@@ -365,8 +375,3 @@ function printBriefA(report) {
   wrap.innerHTML = p1 + p2;
   return wrap;
 }
-// 인쇄 직전에 다시 만든다 — 그 사이 끝난 홈페이지 분석·면적 수정을 담는다
-window.addEventListener('beforeprint', () => {
-  const r = window.__printReport; if (!r) return;
-  document.querySelectorAll('.pbrief').forEach((old) => { try { old.replaceWith(printBriefA(r)); } catch { /* 이전 것 유지 */ } });
-});

@@ -44,15 +44,16 @@ jobs:
           }
           const ok = await page.evaluate(async (q) => {
             const res = await liveLookup(q); let rep = res.report;
-            if (!rep && res.candidates) { const c = res.candidates.find((x) => x.mfds && !x.noLicense) || res.candidates[0]; rep = await (c.mfds ? finishLiveMfds(q, c) : finishLive(q, { ...c, _lookup: c._lookup })); }
+            if (!rep && res.candidates) { const c = res.candidates.find((x) => x.licSucc) || res.candidates.find((x) => x.mfds && !x.noLicense) || res.candidates[0]; rep = await (c.mfds ? finishLiveMfds(q, c) : finishLive(q, { ...c, _lookup: c._lookup })); }
             render(rep); await new Promise((r) => setTimeout(r, 6000));
             return { name: rep.meta.vendor_name, brief: !!document.querySelector('.pbrief') };
           }, process.env.NAME);
           n(`리포트 ${JSON.stringify(ok)}`);
           await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+          n('인쇄 시트 ' + await page.evaluate(() => { const x = document.getElementById('printSheet'); return x ? `${x.querySelectorAll('.pb-page').length}쪽 · body ${document.body.className}` : '없음'; }));
           await page.emulateMedia({ media: 'print' });
           await page.pdf({ path: 'out/report.pdf', format: 'A4', printBackground: true, margin: { top: '12mm', bottom: '12mm', left: '12mm', right: '12mm' } });
-          const txt = await page.evaluate(() => [...document.querySelectorAll('.pbrief .pb-page')].map((p) => p.innerText.replace(/\s+/g, ' ').slice(0, 1800)));
+          const txt = await page.evaluate(() => [...document.querySelectorAll('#printSheet .pb-page')].map((p) => p.innerText.replace(/\s+/g, ' ').slice(0, 1800)));
           txt.forEach((t, i) => n(`[브리프 ${i + 1}쪽] ${t}`));
           await b.close();
           JS

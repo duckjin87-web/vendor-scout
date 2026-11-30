@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 269;
+const BUILD = 270;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -8865,11 +8865,8 @@ function render(report, opts = {}) {
   saveLastReport(report);
 
   // 인쇄 첫 장 요약(화면에는 숨김)
-  // 인쇄 첫 두 장 — A안 실사 브리프(brief.js). 없으면 예전 연혁 요약 한 장
-  if (m.live) {
-    window.__printReport = report;
-    try { root.prepend(typeof printBriefA === 'function' ? printBriefA(report) : printSummary(report)); } catch (e) { try { root.prepend(printSummary(report)); } catch { /* 요약을 못 만들어도 리포트는 그대로 인쇄된다 */ } }
-  }
+  // 인쇄 첫 장 요약(화면에는 숨김) — 실제 인쇄는 brief.js가 인쇄 직전에 A안 실사 브리프로 바꿔 넣는다
+  if (m.live) { try { root.prepend(printSummary(report)); } catch { /* 요약을 못 만들어도 리포트는 그대로 인쇄된다 */ } }
   if (!opts.noScroll) root.scrollIntoView({ behavior: 'smooth', block: 'start' });
   countUpIn(root);
   hookLateReport(report);

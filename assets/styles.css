@@ -3226,5 +3226,6 @@ details.s3-cov ul { margin: 8px 0 0; padding: 10px 12px 10px 26px; background: v
   .pbrief .bt-l { font-size: 10px !important; fill: #14171f; } .pbrief .bt-d, .pbrief .bt-yr { font-size: 9px !important; fill: #8a94a6; } .pbrief .bt-axis { stroke: #14171f; }
   .pbrief .pb-lead { margin: 0 0 1.5mm; font-size: 9pt !important; }
   .pbrief .pb-note { margin: 1mm 0 0; font-size: 7.8pt !important; color: #5c6372; }
+  .pbrief .pb-foot span:last-child { white-space: nowrap; }
   .pbrief .pb-foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; gap: 6mm; font-size: 7.2pt !important; color: #5c6372; border-top: .2mm solid #e2e4e9; padding-top: 1.2mm; }
 }
