@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: '600'
+      top:
+        description: '지난 점수 상위 몇 곳을 먼저 확인할지(0이면 순서대로)'
+        required: false
+        type: string
+        default: '0'
 
 permissions:
   contents: write
@@ -37,6 +42,7 @@ jobs:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
           SITE: https://vendor-scout-gilt.vercel.app
           BATCH: ${{ inputs.batch }}
+          TOP: ${{ inputs.top }}
         run: node scripts/build-signals.mjs
       - name: Commit
         run: |

@@ -117,8 +117,16 @@ async function buildings(g) {
       a.it.forEach((x) => ev.push({ src: '인허가', pms: iso(x.archPmsDay), stc: iso(x.realStcnsDay || x.stcnsSchedDay), apr: iso(x.useAprDay), use: String(x.mainPurpsCdNm || '').trim(), area: Number(x.totArea) || 0, kind: String(x.archGbCdNm || '').trim(), nm: String(x.bldNm || '').trim() }));
     } catch (e) { if (e.status === 403 || e.status === 401) { ARCH.on = false; ARCH.why = `API 미승인(HTTP ${e.status}) — data.go.kr 활용신청 필요`; } }
   }
+  // 제조소 번지의 부지·건물 규모(리포트용) — 대지는 필지 하나라 최댓값, 건축·연면적은 동별 합
+  const num = (v) => Number(String(v == null ? '' : v).replace(/,/g, '')) || 0;
+  const uses = {}; t.it.forEach((x) => { const u = String(x.mainPurpsCdNm || '').trim(); if (u) uses[u] = (uses[u] || 0) + num(x.totArea); });
+  const aprs = t.it.map((x) => iso(x.useAprDay)).filter(Boolean).sort();
+  const site = t.it.length ? { plat: Math.max(0, ...t.it.map((x) => num(x.platArea))), arch: Math.round(t.it.reduce((a, x) => a + num(x.archArea), 0)),
+    tot: Math.round(t.it.reduce((a, x) => a + num(x.totArea), 0)), n: t.it.length, flr: Math.max(0, ...t.it.map((x) => Number(x.grndFlrCnt) || 0)),
+    use: Object.entries(uses).sort((a, b) => b[1] - a[1]).slice(0, 2).map((u) => u[0]), apr0: aprs[0] || null, apr1: aprs[aprs.length - 1] || null,
+    kic: t.it.some((x) => /지식산업|아파트형/.test(`${x.mainPurpsCdNm || ''}${x.etcPurps || ''}`)) } : null;
   // 최근 3년 안에 일이 있었던 건물만 남긴다
-  return ev.filter((e) => [e.pms, e.stc, e.apr].some((d) => d && ago(d) <= 3 * 365)).slice(0, 12);
+  return { ev: ev.filter((e) => [e.pms, e.stc, e.apr].some((d) => d && ago(d) <= 3 * 365)).slice(0, 12), site };
 }
 
 // ── 고용·산재 — 사업자번호의 상시근로자 합 ──
@@ -192,7 +200,9 @@ export async function main() {
     const x = k === 'ins' ? S.ins[firms[id].bz] : S[k][id];
     return x && x.at ? Date.parse(x.at) : 0;
   }));
-  const queue = live.map(([id]) => id).sort((a, b) => lastAt(a) - lastAt(b)).slice(0, BATCH);
+  // TOP=N이면 지난 점수 상위 N곳을 먼저(리포트에 실릴 업체의 규모를 먼저 채운다)
+  const prevTop = (Number(process.env.TOP) || 0) ? ((readJson('signals.json') || {}).rows || []).slice(0, Number(process.env.TOP)).map((r) => r.id).filter((id) => firms[id] && !firms[id].g) : [];
+  const queue = [...new Set([...prevTop, ...live.map(([id]) => id).sort((a, b) => lastAt(a) - lastAt(b))])].slice(0, BATCH);
   let nGeo = 0, nBld = 0, nIns = 0, nNews = 0;
   const insDone = new Set();
   await pool(queue, 5, async (id) => {
@@ -203,7 +213,7 @@ export async function main() {
       try {
         let g = S.geo[id];
         if (!g || g.a !== addr) { g = { a: addr, k: await geocode(addr), at: today }; S.geo[id] = g; nGeo++; }
-        if (g.k) { S.bld[id] = { at: today, ev: await buildings(g.k) }; nBld++; }
+        if (g.k) { const b = await buildings(g.k); S.bld[id] = { at: today, ev: b.ev, site: b.site }; nBld++; }
         else S.bld[id] = { at: today, none: '주소를 지번으로 바꾸지 못함' };
       } catch (e) { err('bld', e); }
     } else S.bld[id] = { at: today, none: '번지 주소 없음' };
@@ -307,7 +317,7 @@ export async function main() {
     const lead = Math.min(50, sig.filter((s) => s.g === 'lead').reduce((a, s) => a + s.p, 0));
     const co = Math.min(50, sig.filter((s) => s.g === 'co').reduce((a, s) => a + s.p, 0));
     return { id, n: r.n, bz: r.bz, a: r.ad || r.a || '', p: iso(r.p), score: lead + co, lead, co, sig, nps, ins: ins ? ins.cur : null,
-      seen: { bld: B ? (B.ev ? B.at : `${B.at}:${B.none}`) : null, news: W ? W.at : null, ins: H ? H[H.length - 1][0] : null } };
+      site: B && B.site ? B.site : null, seen: { bld: B ? (B.ev ? B.at : `${B.at}:${B.none}`) : null, news: W ? W.at : null, ins: H ? H[H.length - 1][0] : null } };
   });
 
   const covered = (k) => live.filter(([id, r]) => (k === 'ins' ? S.ins[r.bz] : S[k][id])).length;
