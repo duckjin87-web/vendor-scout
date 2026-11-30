@@ -1,0 +1,71 @@
+name: Diagnose print brief and name suggestions
+
+# 배포 사이트에서 사전검증 리포트를 만들어 인쇄 화면(A안 실사 브리프)을 PDF·이미지로 남기고,
+# 비슷한 상호 추천(모나미화장품 → 모나미코스메틱 등)을 확인한다. 결과 이미지는 실행 결과물(artifact)로 올린다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      name: { description: '인쇄해 볼 상호', required: true, type: string, default: '한국콜마' }
+      queries: { description: '추천 확인할 입력(| 구분)', required: true, type: string, default: '모나미화장품|모나미|콜마|콜마한국' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Run
+        env:
+          SITE: ${{ inputs.site }}
+          NAME: ${{ inputs.name }}
+          QS: ${{ inputs.queries }}
+        run: |
+          npm i -s playwright@1.56.1 pdf-to-img@4 2>&1 | tail -2
+          npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null 2>&1 || true
+          mkdir -p out
+          cat > d.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3500));
+          const b = await chromium.launch();
+          const page = await b.newPage({ viewport: { width: 1200, height: 1600 } });
+          page.on('pageerror', (e) => n('pageerror ' + e.message));
+          await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
+          await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
+          await page.reload(); await page.waitForTimeout(3000);
+          n('build ' + await page.evaluate(() => BUILD));
+          for (const q of process.env.QS.split('|')) {
+            const r = await page.evaluate(async (x) => { const res = await liveLookup(x).catch((e) => ({ err: e.message })); if (res.err) return `에러 ${res.err}`; if (res.report) return `바로 리포트 ${res.report.meta.vendor_name}`; return `후보 ${(res.candidates || []).length} :: ${(res.candidates || []).slice(0, 6).map((c) => `${c.corpNm}${c.noLicense ? '(허가없음)' : ''}[${c._why || ''}]`).join(' ‖ ')}`; }, q);
+            n(`[추천 ${q}] ${r}`);
+          }
+          const ok = await page.evaluate(async (q) => {
+            const res = await liveLookup(q); let rep = res.report;
+            if (!rep && res.candidates) { const c = res.candidates.find((x) => x.mfds && !x.noLicense) || res.candidates[0]; rep = await (c.mfds ? finishLiveMfds(q, c) : finishLive(q, { ...c, _lookup: c._lookup })); }
+            render(rep); await new Promise((r) => setTimeout(r, 6000));
+            return { name: rep.meta.vendor_name, brief: !!document.querySelector('.pbrief') };
+          }, process.env.NAME);
+          n(`리포트 ${JSON.stringify(ok)}`);
+          await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+          await page.emulateMedia({ media: 'print' });
+          await page.pdf({ path: 'out/report.pdf', format: 'A4', printBackground: true, margin: { top: '12mm', bottom: '12mm', left: '12mm', right: '12mm' } });
+          const txt = await page.evaluate(() => [...document.querySelectorAll('.pbrief .pb-page')].map((p) => p.innerText.replace(/\s+/g, ' ').slice(0, 1800)));
+          txt.forEach((t, i) => n(`[브리프 ${i + 1}쪽] ${t}`));
+          await b.close();
+          JS
+          node d.mjs
+          cat > p.mjs <<'JS'
+          import { pdf } from 'pdf-to-img';
+          import fs from 'node:fs';
+          let i = 0; const doc = await pdf('out/report.pdf', { scale: 1.3 });
+          console.log('::notice::PDF 쪽수 ' + doc.length);
+          for await (const img of doc) { i++; if (i <= 3) fs.writeFileSync(`out/page${i}.png`, img); }
+          JS
+          node p.mjs || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: print-check
+          path: out/

@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 268;
+const BUILD = 269;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -2409,6 +2409,11 @@ function regionKeyOf(addr) {
 // 고를 방법이 없었다((주)에이텍: 금융위 4곳 모두 다른 회사, 실제 제조사는 대전 — 조회 불가).
 // 주간 수집 명단(제조업 전체, 정적 파일)에서 바로 후보를 만든다 — 공개 API를 수십 쪽 넘기는 것보다
 // 훨씬 빠르다(후보 단계 9초 → 1초 안팎). 명단을 못 읽으면 null → 예전 방식으로.
+// 업종·지역 일반어를 뗀 상호의 핵심 — '모나미화장품'·'모나미코스메틱' → '모나미', '콜마한국'·'한국콜마' → '콜마'
+// 업체를 가르는 고유한 부분만 남겨 표기 차이(화장품↔코스메틱, 앞뒤 바뀐 한국)를 흡수한다.
+const NAME_GENERIC = /화장품|코스메틱스|코스메틱|코스메디칼|코스메슈티컬|cosmetics?|뷰티|beauty|한국|코리아|korea|인터내셔널|international|글로벌|global|주식회사|\(주\)|㈜/gi;
+function nameCore(s) { return String(s || '').replace(NAME_GENERIC, '').replace(/[\s·.,&()\-]/g, '').toLowerCase(); }
+window.nameCore = nameCore;
 async function ledgerCandidates(name) {
   if (typeof nbLedger !== 'function') return null;
   let led = await nbLedger().catch(() => null);
@@ -2418,6 +2423,7 @@ async function ledgerCandidates(name) {
   if (liveAdd.length) led = [...led, ...liveAdd.map((r) => ({ n: r.n, a: r.a, bz: r.bz || null, p: r.p, live: true }))];
   const key = nbNorm(name);
   if (key.length < 2) return [];
+  const kc = nameCore(key);
   const seen = new Set(), out = [];
   led.forEach((r) => {
     const k = nbNorm(r.n);
@@ -2426,6 +2432,8 @@ async function ledgerCandidates(name) {
     if (k === key) { score = 1; why = '입력한 이름과 같음'; }
     else if (k.includes(key)) { score = 0.9 - Math.min(0.2, (k.length - key.length) * 0.03); why = `입력한 「${stripCorp(name).trim()}」을 이름에 포함`; }
     else if (key.length >= 3 && k.length >= 2 && key.includes(k)) { score = 0.75; why = '입력한 이름의 일부와 같음'; }
+    else if (kc.length >= 2 && nameCore(k) === kc) { score = 0.86; why = `업종·지역 표기를 뺀 이름 「${kc}」이 같음`; }
+    else if (kc.length >= 2 && nameCore(k).includes(kc)) { score = 0.8 - Math.min(0.15, (nameCore(k).length - kc.length) * 0.03); why = `업종·지역 표기를 뺀 「${kc}」을 이름에 포함`; }
     else {
       const sim = nameSimilarity(key, k);
       if (sim >= 0.66) { score = sim * 0.85; why = `표기 유사 ${Math.round(sim * 100)}%`; }
@@ -8857,7 +8865,11 @@ function render(report, opts = {}) {
   saveLastReport(report);
 
   // 인쇄 첫 장 요약(화면에는 숨김)
-  if (m.live) { try { root.prepend(printSummary(report)); } catch { /* 요약을 못 만들어도 리포트는 그대로 인쇄된다 */ } }
+  // 인쇄 첫 두 장 — A안 실사 브리프(brief.js). 없으면 예전 연혁 요약 한 장
+  if (m.live) {
+    window.__printReport = report;
+    try { root.prepend(typeof printBriefA === 'function' ? printBriefA(report) : printSummary(report)); } catch (e) { try { root.prepend(printSummary(report)); } catch { /* 요약을 못 만들어도 리포트는 그대로 인쇄된다 */ } }
+  }
   if (!opts.noScroll) root.scrollIntoView({ behavior: 'smooth', block: 'start' });
   countUpIn(root);
   hookLateReport(report);
