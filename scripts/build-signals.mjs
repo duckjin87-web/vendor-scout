@@ -41,6 +41,7 @@ async function get(url, { tries = 2, timeout = 25000 } = {}) {
     try {
       const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (vendor-scout signals)' }, signal: AbortSignal.timeout(timeout) });
       const t = await r.text();
+      if (!t.trim()) throw new Error('빈 응답');
       if (r.status === 403 || r.status === 401) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return t;
@@ -114,7 +115,7 @@ async function buildings(g) {
       const a = itemsOf(await getJson(`https://apis.data.go.kr/1613000/ArchPmsHubService/getApBasisOulnInfo?${new URLSearchParams(base)}`, { tries: 1 }));
       ARCH.on = true;
       a.it.forEach((x) => ev.push({ src: '인허가', pms: iso(x.archPmsDay), stc: iso(x.realStcnsDay || x.stcnsSchedDay), apr: iso(x.useAprDay), use: String(x.mainPurpsCdNm || '').trim(), area: Number(x.totArea) || 0, kind: String(x.archGbCdNm || '').trim(), nm: String(x.bldNm || '').trim() }));
-    } catch (e) { if (e.status === 403 || e.status === 401) { ARCH.on = false; ARCH.why = `건축인허가 API 미승인(HTTP ${e.status}) — data.go.kr 활용신청 필요`; } }
+    } catch (e) { if (e.status === 403 || e.status === 401) { ARCH.on = false; ARCH.why = `API 미승인(HTTP ${e.status}) — data.go.kr 활용신청 필요`; } }
   }
   // 최근 3년 안에 일이 있었던 건물만 남긴다
   return ev.filter((e) => [e.pms, e.stc, e.apr].some((d) => d && ago(d) <= 3 * 365)).slice(0, 12);
@@ -181,7 +182,7 @@ export async function main() {
     };
     nw.forEach((r) => put(r, 'new'));
     // 수정 건 중 인허가가 오래된 곳만 '변경' — 갓 허가된 건은 위의 신규로 이미 잡힌다
-    md.filter((r) => { const p = iso(r.LCPMT_YMD); return !p || ago(p) > 395; }).forEach((r) => put(r, 'mod'));
+    md.filter((r) => { const p = iso(r.LCPMT_YMD); return r.DAT_UPDT_SE === 'U' && (!p || ago(p) > 395); }).forEach((r) => put(r, 'mod'));
     S.air = { at: today, nNew: nw.length, nMod: md.length };
     log(`대기배출 최근 인허가 ${nw.length} · 최근 수정 ${md.length}`);
   } catch (e) { err('air', e); }
@@ -228,7 +229,7 @@ export async function main() {
   if (G && G.rows) {
     const L = G.months.length - 1;
     G.rows.filter((x) => !x.temp).forEach((x) => {
-      [nk(x.nm), nk(x.mfdsName)].filter(Boolean).forEach((k) => {
+      [...new Set([nk(x.nm), nk(x.mfdsName)].filter(Boolean))].forEach((k) => {
         const key = `${x.bz6}|${k}`; const o = npsBy.get(key) || { s: Array(L + 1).fill(0), a: Array(L + 1).fill(0), miss: Array(L + 1).fill(false) };
         x.s.forEach((v, i) => { if (v == null) o.miss[i] = true; else o.s[i] += v; });
         x.a.forEach((v, i) => { if (v != null) o.a[i] += v; });

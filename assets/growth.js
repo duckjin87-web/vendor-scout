@@ -18,7 +18,7 @@ const GR = {
   SMALL_BASE: 5,       // 비교 시점 인원 5명 미만은 '소규모' — 한두 명으로 비율이 크게 튄다
   SHOW: 30,
 };
-const growthState = { data: null, period: '1', sort: 'net', onlyCos: false, hideTemp: true, open: null, err: null, req: null };
+const growthState = { data: null, period: 'score', scMin: 0, scLead: false, sort: 'net', onlyCos: false, hideTemp: true, open: null, err: null, req: null };
 const GR_ACTIONS = 'https://github.com/duckjin87-web/vendor-scout/actions/workflows/growth.yml';
 const grWhen = (iso) => { if (!iso) return ''; const t = new Date(iso); return `${t.getMonth() + 1}월 ${t.getDate()}일 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
 // 조회 요청 줄 — 집계는 자동으로 돌지 않고 이 버튼(또는 GitHub Actions 화면)으로만 돈다
@@ -140,12 +140,13 @@ function grHtml(st) {
   let h = `<div class="gr-head"><div><h2>급성장 신호 <small>화장품 제조업 · 국민연금 가입자 기준</small></h2>`
     + `<p class="gr-sub">기준월 <b>${esc(grYm(d.ym))}</b> (국민연금 최신 공개분) · 대상 식약처 화장품 제조업 허가 업체 ${grLicensed(d).length.toLocaleString()}개 사업장</p></div>${grReqHtml(st)}</div>`;
   // 기간 고르기 = 기간별 급증 사업장 수 타일
-  h += '<div class="gr-tiles" role="tablist" aria-label="비교 기간">' + GR.PERIODS.map((p) => {
+  h += '<div class="gr-tiles" role="tablist" aria-label="비교 기간">' + scTile(st) + GR.PERIODS.map((p) => {
     const n = grRows(st, p).length;
     const cy = d.months[L - p.back];
     return `<button type="button" role="tab" class="gr-tile" data-gr-period="${p.id}" aria-selected="${st.period === p.id}">`
       + `<span>${esc(p.label)}</span><b>${n.toLocaleString()}곳</b><small>${esc(grYmS(cy))} → ${esc(grYmS(d.ym))} · +${Math.round(p.rate * 100)}%↑</small></button>`;
   }).join('') + grJobsTile(st) + nhTile(st) + '</div>';
+  if (st.period === 'score') return h + scHtml(st);
   if (st.period === 'jobs' && grJobsTile(st)) return h + grJobsHtml(st);
   if (st.period === 'newhire') return h + nhHtml(st);
   // 업종 전체 추이 — 13개월이 모두 잡힌 사업장만 합한 가입자수
@@ -172,6 +173,7 @@ function grHtml(st) {
       !r.cos ? `<span class="gr-b" title="국민연금에 등록된 업종">${esc(r.codeNm || '기타 업종')}</span>` : '',
       r.base < GR.SMALL_BASE ? '<span class="gr-b warn" title="비교 시점 인원이 적어 한두 명으로 비율이 크게 움직입니다">소규모</span>' : '',
       r.temp ? '<span class="gr-b warn">비정규·일용</span>' : '',
+      scBadge(r),
     ].join('');
     const pay = `${grWon(r.a[L] / 0.09)}${r.payRate != null ? `<small>${grPct(r.payRate)}</small>` : ''}`;
     const open = st.open === key;
@@ -198,6 +200,71 @@ function grHtml(st) {
     + '사업장 단위라 같은 회사의 공장·본사가 따로 잡히고, 상호·주소가 바뀐 달은 이어지지 않을 수 있습니다. 월 입퇴사에는 계약직·단기 인력이 섞입니다. '
     + '월 인건비는 국민연금 고지금액 ÷ 9%로 낸 하한 추정치이고, 괄호 안은 같은 비교 시점 대비 변화입니다. '
     + '급증은 거래 판단의 근거가 아니라 <b>먼저 살펴볼 후보</b>를 고르는 신호입니다.</p>';
+  return h;
+}
+
+// ── 급성장 복합 점수 — data/growth/signals.json(scripts/build-signals.mjs, 매일 일부씩 갱신) ──
+// 선행 50(건축 허가·착공·사용승인 25 · 같은 사업자 새 제조소 15 · CGMP 신규 10 · 대기배출 신규·변경 10)
+// + 동행 50(국민연금 인원 15 · 임금 총액 15 · 고용·산재 상시근로자 10 · 확장 기사 10)
+const SC = { SHOW: 60, MINS: [0, 20, 30, 50],
+  NAME: { bld: '건축', site: '새 제조소', gmp: 'CGMP 신규', air: '대기배출', nps: '국민연금 인원', pay: '임금 총액', ins: '고용·산재', news: '기사' } };
+const scKey = (bz, n) => `${String(bz || '').slice(0, 6)}|${String(n || '').replace(/\(주\)|㈜|주식회사|유한회사|\(유\)|농업회사법인|\s/g, '').toLowerCase()}`;
+let _scIdx = null, _scFor = null;
+function scIndex() {
+  const d = growthState.sig;
+  if (_scFor !== d) { _scFor = d; _scIdx = new Map(((d && d.rows) || []).map((r) => [scKey(r.bz, r.n), r])); }
+  return _scIdx;
+}
+function scBadge(r) {
+  const x = scIndex().get(scKey(r.bz6, r.mfdsName || r.nm)) || scIndex().get(scKey(r.bz6, r.nm));
+  return x && x.score >= 20 ? `<span class="gr-b sc" title="급성장 복합 점수(선행 ${x.lead} + 동행 ${x.co})">복합 ${x.score}점</span>` : '';
+}
+function scTile(st) {
+  const d = st.sig;
+  return `<button type="button" role="tab" class="gr-tile sc-tile" data-gr-period="score" aria-selected="${st.period === 'score'}">`
+    + `<span>복합 점수 30점↑</span><b>${d ? `${d.counts.s30.toLocaleString()}곳` : '—'}</b>`
+    + `<small>${d ? `선행 + 동행 지표 · 신호 있는 곳 ${d.counts.any.toLocaleString()}` : st.sigErr ? '집계 준비 중' : '불러오는 중'}</small></button>`;
+}
+function scBar(r) {
+  return `<div class="sc-bar" role="img" aria-label="선행 ${r.lead}점 · 동행 ${r.co}점"><i class="l" style="width:${r.lead}%"></i><i class="c" style="width:${r.co}%"></i></div>`;
+}
+function scSigs(r, g) {
+  const list = r.sig.filter((s) => s.g === g);
+  if (!list.length) return '<span class="sc-none">—</span>';
+  return list.map((s) => {
+    const link = s.links && s.links[0] ? ` <a href="${esc(s.links[0].l)}" target="_blank" rel="noopener" title="${esc(s.links.map((x) => `${x.d} ${x.t}`).join('\n'))}">기사↗</a>` : '';
+    return `<div class="sc-sig"><span class="sc-k ${g}">${esc(SC.NAME[s.k] || s.k)} +${s.p}</span><span class="sc-t">${esc(s.t)}</span>${link}</div>`;
+  }).join('');
+}
+function scHtml(st) {
+  const d = st.sig;
+  if (!d) return `<div class="gr-empty">${st.sigErr ? `복합 점수를 아직 집계하지 않았습니다 — 매일 아침 자동으로 일부씩 확인합니다(${esc(st.sigErr)}).` : '복합 점수를 불러오는 중…'}</div>`;
+  const C = d.coverage || {};
+  const all = d.rows.filter((r) => r.score >= st.scMin && (!st.scLead || r.lead > 0));
+  let h = '<div class="gr-tools"><span class="gr-seg" role="group" aria-label="최소 점수">'
+    + SC.MINS.map((m) => `<button type="button" data-sc-min="${m}" aria-selected="${st.scMin === m}">${m ? `${m}점↑` : '전체'} <small>${d.rows.filter((r) => r.score >= m && (!st.scLead || r.lead > 0)).length}</small></button>`).join('')
+    + `</span><label class="gr-chip"><input type="checkbox" data-sc-lead${st.scLead ? ' checked' : ''}> 선행 신호 있는 곳만</label>`
+    + '<span class="sc-legend"><i class="l"></i>선행(최대 50) <i class="c"></i>동행(최대 50)</span></div>';
+  h += `<p class="gr-sub sc-cov">확인 범위 — 제조업 명단 ${d.total.toLocaleString()}곳 중 건축 ${C.bld.toLocaleString()}곳(대장 조회 ${C.bldOk.toLocaleString()}) · 고용·산재 ${C.ins.toLocaleString()}개 사업자 · 기사 ${C.news.toLocaleString()}곳`
+    + ` · 매일 ${C.batch}곳씩 갱신 · 국민연금 ${esc(grYm(C.npsYm) || '—')} · CGMP 기준일 ${esc(C.gmpBase || '—')}`
+    + `${C.arch && C.arch !== 'on' ? ` · <span class="sc-warn">건축인허가(공사 중) ${esc(C.arch)}</span>` : ''}</p>`;
+  if (!all.length) return h + '<div class="gr-empty">조건에 맞는 업체가 없습니다.</div>';
+  h += `<div class="gr-tw"><table class="gr-tbl sc-tbl${st.anim ? ' anim' : ''}"><thead><tr><th>#</th><th>업체</th><th class="n">점수</th><th>선행 신호 <small>커질 준비</small></th><th>동행 신호 <small>지금 커지는 중</small></th><th></th></tr></thead><tbody>`;
+  all.slice(0, SC.SHOW).forEach((r, i) => {
+    h += `<tr style="--i:${Math.min(i, 12)}"><td class="n">${i + 1}</td><td><b>${esc(r.n)}</b><small class="sc-sub">${esc(grRegion(r.a))}${r.p ? ` · 허가 ${esc(r.p.slice(0, 7))}` : ''}</small></td>`
+      + `<td class="n sc-score"><b>${r.score}</b>${scBar(r)}<small>${r.lead} + ${r.co}</small></td>`
+      + `<td class="sc-sigs">${scSigs(r, 'lead')}</td><td class="sc-sigs">${scSigs(r, 'co')}</td>`
+      + `<td class="mk-acts"><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}">사전검증</button>`
+      + `${grSaveBtn({ n: r.n, a: r.a, note: `복합 점수 ${r.score}점 · ${r.sig.map((s) => SC.NAME[s.k]).join('·')}`, from: '급성장 신호 · 복합 점수' })}</td></tr>`;
+  });
+  h += '</tbody></table></div>' + (all.length > SC.SHOW ? `<p class="gr-foot">상위 ${SC.SHOW}곳만 표시 — 전체 ${all.length}곳</p>` : '');
+  h += '<p class="gr-foot"><b>점수 기준</b> — 선행: 건축 착공·허가(공사 중) 25 · 사용승인 20(1년 안, 2년 안이면 절반, 지식산업센터는 절반, 업체 허가 뒤의 일만) · '
+    + '같은 사업자의 새 제조소 허가 15 · CGMP 신규 적합 10 · 대기배출시설 신규 설치 10 / 신고 내용 변경 5. '
+    + '동행: 국민연금 3개월 인원 증가 최대 15(+3명 이상, 증가율 40%면 만점 · 20명 이상 만점) · 임금 총액(고지금액) 3개월 증가율 최대 15 · '
+    + '고용·산재 상시근로자 증가 최대 10(4주~4개월 전 기록 대비) · 상호와 증설·투자·수주·착공·준공 등이 함께 나온 최근 90일 기사 4~10. '
+    + '<b>한계</b> — 건축은 제조소 번지의 건축물대장(사용승인된 건물)만 보며, 공사 중인 건물은 건축인허가 API 승인 뒤부터 잡힙니다. '
+    + 'CGMP 목록에 날짜가 없어 기준일 이후 새로 오른 곳만 신규로 봅니다. 대기배출 「변경」은 최종 수정일 기준이라 행정 정정이 섞일 수 있습니다. '
+    + '고용·산재는 현재 인원만 주어 조회를 쌓은 뒤부터 비교됩니다. 점수는 먼저 살펴볼 후보를 고르는 신호이며 거래 판단의 근거가 아닙니다.</p>';
   return h;
 }
 
@@ -398,6 +465,8 @@ function mountGrowth() {
     const s = e.target.closest('[data-gr-sort]'); if (s) { growthState.sort = s.dataset.grSort; growthState.anim = true; paint(); return; }
     const sv = e.target.closest('[data-gr-save]');
     if (sv) { const r = grSv.get(sv.dataset.grSave); if (r) svToggleFirm(r, r.from).catch((er) => svToast(`저장하지 못했습니다 — ${er.message}`)); return; }
+    const sm = e.target.closest('[data-sc-min]'); if (sm) { growthState.scMin = Number(sm.dataset.scMin); growthState.anim = true; paint(); return; }
+    if (e.target.closest('[data-sc-lead]')) { growthState.scLead = !growthState.scLead; growthState.anim = true; paint(); return; }
     const nm = e.target.closest('[data-nh-months]'); if (nm) { nhState.months = Number(nm.dataset.nhMonths); paint(); return; }
     if (e.target.closest('[data-nh-refresh]')) { nhRun(true); paint(); return; }
     const g = e.target.closest('[data-gr-go]');
@@ -423,6 +492,7 @@ function mountGrowth() {
 const grLoad = (bust) => {
   const v = `${BUILD}-${bust || new Date().toISOString().slice(0, 10)}`;
   // 채용공고 집계는 없어도 된다(키 미등록 등) — 실패해도 국민연금 쪽은 그대로 그린다
+  fetch(`data/growth/signals.json?v=${v}`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => { growthState.sig = j; growthState.sigErr = j ? null : '아직 집계 전'; if (growthState.repaint) growthState.repaint(); }).catch((e) => { growthState.sigErr = e.message; if (growthState.repaint) growthState.repaint(); });
   fetch(`data/growth/jobs.json?v=${v}`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => { growthState.jobs = j; if (growthState.repaint) growthState.repaint(); }).catch(() => {});
   return fetch(`data/growth/latest.json?v=${v}`, { cache: 'no-cache' })
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
