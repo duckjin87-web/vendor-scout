@@ -244,7 +244,8 @@ function scHtml(st) {
   let h = '<div class="gr-tools"><span class="gr-seg" role="group" aria-label="최소 점수">'
     + SC.MINS.map((m) => `<button type="button" data-sc-min="${m}" aria-selected="${st.scMin === m}">${m ? `${m}점↑` : '전체'} <small>${d.rows.filter((r) => r.score >= m && (!st.scLead || r.lead > 0)).length}</small></button>`).join('')
     + `</span><label class="gr-chip"><input type="checkbox" data-sc-lead${st.scLead ? ' checked' : ''}> 선행 신호 있는 곳만</label>`
-    + '<span class="sc-legend"><i class="l"></i>선행(최대 50) <i class="c"></i>동행(최대 50)</span></div>';
+    + '<span class="sc-legend"><i class="l"></i>선행(최대 50) <i class="c"></i>동행(최대 50)</span>'
+    + '<button type="button" class="nb-btn sm dark sc-print" data-sc-print>브리핑 인쇄 / PDF</button></div>';
   h += `<p class="gr-sub sc-cov">확인 범위 — 제조업 명단 ${d.total.toLocaleString()}곳 중 건축 ${C.bld.toLocaleString()}곳(대장 조회 ${C.bldOk.toLocaleString()}) · 고용·산재 ${C.ins.toLocaleString()}개 사업자 · 기사 ${C.news.toLocaleString()}곳`
     + ` · 매일 ${C.batch}곳씩 갱신 · 국민연금 ${esc(grYm(C.npsYm) || '—')} · CGMP 기준일 ${esc(C.gmpBase || '—')}`
     + `${C.arch && C.arch !== 'on' ? ` · <span class="sc-warn">건축인허가(공사 중) ${esc(C.arch)}</span>` : ''}</p>`;
@@ -266,6 +267,66 @@ function scHtml(st) {
     + 'CGMP 목록에 날짜가 없어 기준일 이후 새로 오른 곳만 신규로 봅니다. 대기배출 「변경」은 최종 수정일 기준이라 행정 정정이 섞일 수 있습니다. '
     + '고용·산재는 현재 인원만 주어 조회를 쌓은 뒤부터 비교됩니다. 점수는 먼저 살펴볼 후보를 고르는 신호이며 거래 판단의 근거가 아닙니다.</p>';
   return h;
+}
+
+// ── 급성장 브리핑 인쇄(B안 · 경제지 데이터 브리핑) ──
+// 복합 점수 상위 10곳을 A4 한 장으로: 결론 제목 · 공장 연면적×인원 증가율 산점도 · 점수 구성 · 공장 규모 표.
+// 화면에는 보이지 않는 #sc-print를 만들고, 인쇄하는 동안만 나머지를 숨긴다.
+function scBriefHtml(d) {
+  const nm = (s) => String(s || '').replace(/주식회사|\(주\)|㈜|유한회사/g, '').trim();
+  const R = d.rows.slice(0, 10);
+  const day = d.at.replace(/-/g, '.');
+  const noBld = R.filter((r) => !r.lead && r.sig.some((x) => x.k === 'nps' || x.k === 'pay'));
+  const built = R.filter((r) => r.sig.some((x) => x.k === 'bld'));
+  const head = noBld.length >= 5 ? `상위 10곳 중 ${noBld.length}곳은 공장은 그대로, 사람만 늘었다`
+    : built.length >= 3 ? `상위 10곳 중 ${built.length}곳에서 공장 건물이 새로 올라갔다` : `급성장 후보 상위 10곳 — 선행 ${R.filter((r) => r.lead).length}곳 · 동행 ${R.filter((r) => r.co).length}곳`;
+  const fast = R.filter((r) => r.nps && r.nps.rate >= 0.4);
+  const small = fast.filter((r) => r.site && r.site.tot && r.site.tot <= 10000 && !r.site.kic);
+  const deck = [fast.length ? `인원이 3개월 새 40% 이상 늘어난 ${fast.length}곳 가운데 ${small.length}곳이 연면적 1만㎡ 이하 공장이다.` : '',
+    built.length ? `최근 공장 건물이 사용승인된 곳은 ${built.map((r) => { const m = (r.sig.find((x) => x.k === 'bld').t.match(/([\d,]+)㎡/) || [])[1]; return `${esc(nm(r.n))}${m ? `(${m}㎡)` : ''}`; }).join('·')}이다.` : '공장 건축 신호가 잡힌 곳은 없었다.'].join(' ');
+  // 산점도 — 가로 연면적(로그) · 세로 3개월 인원 증가율 · 원 크기 점수
+  const pts = R.filter((r) => r.nps && r.nps.rate != null && r.site && r.site.tot);
+  const W = 680, H = 250, M = { l: 46, r: 16, t: 14, b: 28 };
+  const x0 = 2.5, x1 = 5.2, X = (v) => M.l + ((Math.log10(Math.max(320, v)) - x0) / (x1 - x0)) * (W - M.l - M.r);
+  const ymax = Math.max(0.6, Math.ceil(Math.max(0, ...pts.map((r) => r.nps.rate)) * 10) / 10 + 0.2);
+  const Y = (v) => M.t + (1 - Math.max(-0.2, v) / ymax) * (H - M.t - M.b);
+  let g = '';
+  [0, 0.5, 1, 1.5, 2, 2.5, 3].filter((v) => v <= ymax).forEach((v) => { g += `<line x1="${M.l}" x2="${W - M.r}" y1="${Y(v)}" y2="${Y(v)}" class="bp-grid"/><text x="${M.l - 6}" y="${Y(v) + 4}" text-anchor="end" class="bp-ax">${Math.round(v * 100)}%</text>`; });
+  [1000, 10000, 100000].forEach((v) => { g += `<text x="${X(v)}" y="${H - 8}" text-anchor="middle" class="bp-ax">${v >= 10000 ? `${v / 10000}만` : `${v / 1000}천`}㎡</text>`; });
+  const placed = [];
+  pts.sort((a, b) => b.score - a.score).forEach((r) => {
+    const cx = X(r.site.tot), cy = Y(r.nps.rate), rad = 4 + r.score / 4;
+    g += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${rad.toFixed(1)}" class="${r.lead ? 'bp-dot lead' : 'bp-dot'}"/>`;
+    let ty = cy - rad - 5; while (placed.some((p) => Math.abs(p[0] - cx) < 74 && Math.abs(p[1] - ty) < 13)) ty -= 13;
+    placed.push([cx, ty]);
+    g += `<text x="${Math.min(W - M.r - 34, Math.max(M.l + 34, cx)).toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" class="bp-lb">${esc(nm(r.n))}</text>`;
+  });
+  const kw = {}; R.forEach((r) => r.sig.forEach((x) => { const k = SC.NAME[x.k] || x.k; kw[k] = (kw[k] || 0) + 1; }));
+  const N = (v) => (v ? Math.round(v).toLocaleString() : '—');
+  return `<div class="bp-kick">화장품 제조업 · 급성장 신호 ${day}</div><h1 class="bp-h">${esc(head)}</h1><p class="bp-deck">${deck}</p>`
+    + `<svg class="bp-fig" viewBox="0 0 ${W} ${H}">${g}</svg>`
+    + '<p class="bp-cap">가로: 제조소 연면적(로그 눈금) · 세로: 국민연금 가입자 3개월 증가율 · 원 크기: 복합 점수 · <b class="bp-red">●</b> 건축 등 선행 신호 있음</p>'
+    + '<div class="bp-cols"><div><h2>점수 구성 <small>선행(적색)·동행(회색)</small></h2><div class="bp-hb">'
+    + R.map((r) => `<span>${esc(nm(r.n))}</span><span class="t"><i class="l" style="width:${r.lead * 2}%"></i><i class="c" style="width:${r.co * 2}%"></i></span><b>${r.score}</b>`).join('')
+    + `</div></div><div><h2>자주 잡힌 신호</h2><div class="bp-kw">${Object.entries(kw).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${esc(k)} <b>${v}</b></span>`).join('')}</div>`
+    + '<p class="bp-note">임금 총액 증가율이 인원 증가율보다 크면 숙련 인력·잔업이 함께 늘었을 수 있습니다. 집합건물(지식산업센터) 입주사는 건물 전체 면적이라 실제보다 오른쪽에 찍힙니다.</p></div></div>'
+    + '<table class="bp-tbl"><thead><tr><th>#</th><th>업체</th><th>지역</th><th class="r">점수</th><th class="r">연면적㎡</th><th class="r">대지㎡</th><th class="r">층·동</th><th class="r">인원 3개월</th><th>신호</th></tr></thead><tbody>'
+    + R.map((r, i) => { const S = r.site || {}; return `<tr><td>${i + 1}</td><td><b>${esc(nm(r.n))}</b></td><td>${esc(grRegion(r.a))}</td><td class="r"><b>${r.score}</b></td>`
+      + `<td class="r">${N(S.tot)}${S.kic ? '*' : ''}</td><td class="r">${N(S.plat)}</td><td class="r">${S.flr ? `${S.flr}층·${S.n}동` : '—'}</td>`
+      + `<td class="r">${r.nps && r.nps.base != null ? `${r.nps.base}→${r.nps.cur}` : '—'}</td><td>${r.sig.map((x) => esc(SC.NAME[x.k] || x.k)).join(' · ')}</td></tr>`; }).join('')
+    + '</tbody></table>'
+    + `<p class="bp-foot">* 집합건물 전체 면적. 자료: 식약처 화장품 제조업 명단 · 국토교통부 건축물대장(제조소 번지) · 국민연금 가입 사업장(${esc(grYm(d.coverage.npsYm) || '')}) · 고용·산재보험 · 네이버 뉴스, Vendor Scout 집계(${day}). `
+    + '점수는 방문 전 먼저 살펴볼 후보를 고르는 신호이며 거래 판단의 근거가 아닙니다.</p>';
+}
+function scPrint() {
+  const d = growthState.sig; if (!d) return;
+  let box = document.getElementById('sc-print');
+  if (!box) { box = document.createElement('section'); box.id = 'sc-print'; box.setAttribute('aria-hidden', 'true'); document.body.appendChild(box); }
+  box.innerHTML = scBriefHtml(d);
+  document.body.classList.add('print-brief');
+  const done = () => { document.body.classList.remove('print-brief'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => { window.print(); setTimeout(done, 1500); }, 50);
 }
 
 // ── 채용공고 급증(최근 30일) — data/growth/jobs.json(사람인·고용24 공식 API, 조회 요청 때 집계) ──
@@ -466,6 +527,7 @@ function mountGrowth() {
     const sv = e.target.closest('[data-gr-save]');
     if (sv) { const r = grSv.get(sv.dataset.grSave); if (r) svToggleFirm(r, r.from).catch((er) => svToast(`저장하지 못했습니다 — ${er.message}`)); return; }
     const sm = e.target.closest('[data-sc-min]'); if (sm) { growthState.scMin = Number(sm.dataset.scMin); growthState.anim = true; paint(); return; }
+    if (e.target.closest('[data-sc-print]')) { scPrint(); return; }
     if (e.target.closest('[data-sc-lead]')) { growthState.scLead = !growthState.scLead; growthState.anim = true; paint(); return; }
     const nm = e.target.closest('[data-nh-months]'); if (nm) { nhState.months = Number(nm.dataset.nhMonths); paint(); return; }
     if (e.target.closest('[data-nh-refresh]')) { nhRun(true); paint(); return; }

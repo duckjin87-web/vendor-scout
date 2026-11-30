@@ -3141,3 +3141,43 @@ details.s3-cov ul { margin: 8px 0 0; padding: 10px 12px 10px 26px; background: v
   .sc-tbl td.sc-sigs { grid-column: 2 / -1; min-width: 0; }
   .sc-tbl td.mk-acts { grid-column: 2 / -1; }
 }
+
+/* ── 급성장 브리핑 인쇄(B안) ── 화면에서는 숨기고, 인쇄할 때만 이 지면 한 장 */
+.sc-print { margin-left: auto; }
+#sc-print { display: none; }
+@media print {
+  body.print-brief > *:not(#sc-print) { display: none !important; }
+  body.print-brief #sc-print { display: block; color: #14171f; font: 10.5pt/1.5 "Noto Sans KR", system-ui, sans-serif; }
+  @page { size: A4; margin: 12mm 13mm 10mm; }
+  body.print-brief, body.print-brief html { margin: 0 !important; padding: 0 !important; }
+  body.print-brief #sc-print { break-inside: avoid; }
+  #sc-print .bp-kick { color: #c4162a; font-weight: 700; font-size: 9.5pt; }
+  #sc-print .bp-h { font: 700 20pt/1.2 "Noto Serif KR", serif; letter-spacing: -.02em; margin: 2mm 0 2mm; }
+  #sc-print .bp-deck { font-size: 11pt; color: #444; margin: 0 0 3mm; }
+  #sc-print .bp-fig { width: 100%; height: auto; display: block; }
+  #sc-print .bp-grid { stroke: #e2e4e9; }
+  #sc-print .bp-ax { font-size: 9px; fill: #6b7280; }
+  #sc-print .bp-lb { font-size: 9.5px; fill: #14171f; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+  #sc-print .bp-dot { fill: #9aa3b2; fill-opacity: .8; stroke: #fff; }
+  #sc-print .bp-dot.lead { fill: #c4162a; }
+  #sc-print .bp-cap { font-size: 8.5pt; color: #6b7280; margin: 1mm 0 3mm; }
+  #sc-print .bp-red { color: #c4162a; }
+  #sc-print .bp-cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 6mm; margin-bottom: 3mm; }
+  #sc-print h2 { font-size: 10pt; color: #c4162a; margin: 0 0 2mm; }
+  #sc-print h2 small { color: #6b7280; font-weight: 400; }
+  #sc-print .bp-hb { display: grid; grid-template-columns: 30mm 1fr 8mm; gap: 1mm 2mm; align-items: center; font-size: 9pt; }
+  #sc-print .bp-hb .t { display: flex; height: 3mm; }
+  #sc-print .bp-hb .t i { display: block; height: 100%; }
+  #sc-print .bp-hb .l { background: #c4162a; }
+  #sc-print .bp-hb .c { background: #9aa3b2; }
+  #sc-print .bp-hb b { text-align: right; }
+  #sc-print .bp-kw span { display: inline-block; border: 1px solid #d6d9df; border-radius: 3px; padding: .5mm 2mm; margin: 0 1.5mm 1.5mm 0; font-size: 9pt; }
+  #sc-print .bp-kw b { color: #c4162a; }
+  #sc-print .bp-note { font-size: 8.5pt; color: #555; }
+  #sc-print .bp-tbl { width: 100%; border-collapse: collapse; font-size: 8.8pt; }
+  #sc-print .bp-tbl th { text-align: left; border-bottom: 1.2pt solid #14171f; padding: 1mm; font-size: 8.5pt; color: #444; }
+  #sc-print .bp-tbl td { border-bottom: .5pt solid #e2e4e9; padding: 1mm; }
+  #sc-print .bp-tbl .r { text-align: right; }
+  #sc-print .bp-foot { font-size: 7.8pt; color: #6b7280; margin-top: 2mm; }
+  #sc-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
