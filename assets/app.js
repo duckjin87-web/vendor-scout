@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 271;
+const BUILD = 272;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -2321,7 +2321,23 @@ function splitSiteAddrs(str) {
     return m ? { addr: m[1], detail: [m[2], ...o.detail].filter(Boolean).join(', ') } : { addr: base, detail: o.detail.join(', ') };
   });
 }
-async function nedrugMakerRaw(name) {
+// 이름이 같은 업체가 둘 이상일 수 있다(이시스코스메틱 김포 · (주)이시스코스메틱 시흥) — 법인격을 떼면 같아져
+// 예전에는 첫 줄의 주소를 썼다. 식약처 업체 일련번호(entpSeq) → 허가일 → 사업자번호(제조업 명단) 순으로 이 업체 줄을 고른다.
+async function nedrugSeqHint(hint, name) {
+  const h = { ...(hint || {}) };
+  if (h.seq) return h;
+  const bz = String(h.bz || '').replace(/\D/g, '');
+  if (bz.length === 10 && typeof nbLedger === 'function') {
+    const led = await nbLedger().catch(() => null);
+    const mine = (led || []).filter((r) => r.bz === bz);
+    const key = stripCorp(name).replace(/\s/g, '');
+    const hit = mine.find((r) => stripCorp(r.n).replace(/\s/g, '') === key) || (mine.length === 1 ? mine[0] : null);
+    if (hit) { h.seq = hit.id; h.pdate = h.pdate || hit.p; }
+  }
+  return h;
+}
+async function nedrugMakerRaw(name, hint0) {
+  const hint = await nedrugSeqHint(hint0, name);
   const key = stripCorp(name).replace(/\s/g, '');
   if (key.length < 2) return null;
   const listUrl = `${NEDRUG}/pbp/CCBBA01/getList?searchYn=true&page=1&limit=50&cobCode=V&entpName=${encodeURIComponent(stripCorp(name))}`;
@@ -2330,8 +2346,12 @@ async function nedrugMakerRaw(name) {
   const nk = (s) => stripCorp(s).replace(/\s/g, '');
   const exact = rows.filter((r) => nk(r.name) === key);
   // 예전에는 결과가 한 줄이면 이름이 달라도(화인글로벌 → 화인글로벌랩) 그 업체로 봤다 — 같은 상호만
-  const hit = exact[0] || null;
-  if (!hit) return { found: false, rows: rows.map((r) => r.name), url: listUrl };
+  const d8 = (v) => String(v || '').replace(/\D/g, '').slice(0, 8);
+  const bySeq = hint.seq ? rows.find((r) => r.seq === String(hint.seq)) : null;
+  const byDate = !bySeq && hint.pdate ? exact.filter((r) => d8(r.date) === d8(hint.pdate)) : [];
+  const hit = bySeq || (byDate.length === 1 ? byDate[0] : null) || (exact.length === 1 ? exact[0] : null);
+  // 같은 이름이 여럿인데 어느 업체인지 가리지 못하면 남의 주소를 쓰지 않는다
+  if (!hit) return { found: false, ambiguous: exact.length > 1, rows: rows.map((r) => r.name), url: listUrl };
   let det = { permitNo: null, factories: [] };
   try { const d = await proxyOnlyGet('fetchPage', { url: `${NEDRUG}${hit.href}` }); det = nedrugDetail(d && d.text); } catch { /* 목록 주소로 */ }
   // 공장정보 표가 있으면 그 줄들을, 없으면 목록의 한 줄 주소를 나눠 쓴다. 표의 한 줄에도 여러 곳이 이어질 수 있어 다시 나눈다.
@@ -2339,9 +2359,9 @@ async function nedrugMakerRaw(name) {
   const seen = new Set();
   const sites = src.flatMap(splitSiteAddrs).filter((x) => x.addr && !seen.has(x.addr) && seen.add(x.addr));
   return { found: true, name: hit.name, induty: hit.induty, permitDate: hit.date, permitNo: det.permitNo, addrLine: hit.addr,
-    sites, entpSeq: hit.seq, url: `${NEDRUG}${hit.href}`, others: exact.length > 1 ? exact.length - 1 : 0 };
+    sites, entpSeq: hit.seq, url: `${NEDRUG}${hit.href}`, others: exact.length > 1 ? exact.length - 1 : 0, by: bySeq ? 'seq' : byDate.length === 1 ? 'date' : 'name' };
 }
-const nedrugMaker = (name) => memoAsync(`ned|${stripCorp(name)}`, 600000, () => nedrugMakerRaw(name));
+const nedrugMaker = (name, hint) => memoAsync(`ned|${stripCorp(name)}|${(hint && (hint.seq || hint.bz || hint.pdate)) || ''}`, 600000, () => nedrugMakerRaw(name, hint));
 
 // 후보 추천(mfdsCandidates)과 리포트 조립(finishLive)이 같은 상호로 연달아 부른다 — 10분간 한 벌로
 const makerLookup = (nm) => memoAsync(`maker|${nm}`, 600000, () => makerLookupRaw(nm));
@@ -2442,7 +2462,7 @@ async function ledgerCandidates(name) {
     const dk = r.bz ? `bz|${r.bz}` : `${k}|${String(r.ad || r.a || '').replace(/\s/g, '').slice(0, 12)}`;
     if (seen.has(dk)) return;
     seen.add(dk);
-    out.push({ corpNm: r.n, addr: r.ad || r.a || '', bzno: r.bz || null,
+    out.push({ corpNm: r.n, addr: r.ad || r.a || '', bzno: r.bz || null, seq: r.id || null,
       pdate: fmtDate(String(r.p || '').replace(/\D/g, '')) || null, mfds: true, ledger: true,
       _exact: score === 1, _score: score, _why: r.live ? `${why} · 주간 집계 이후 신규(현시점 대조)` : why });
   });
@@ -2540,7 +2560,7 @@ async function finishLiveMfds(name, cand) {
     const pick = F.pick
       || (regionKeyOf(cand.addr) ? mine.find((x) => regionKeyOf(x.addr) === regionKeyOf(cand.addr)) : null)
       || (mine.length === 1 ? mine[0] : null);
-    if (pick) return await finishLive(cand.corpNm, { ...pick, bzno: pick.bzno || bz || null, _lookup: cand._lookup || null });
+    if (pick) return await finishLive(cand.corpNm, { ...pick, bzno: pick.bzno || bz || null, _lookup: cand._lookup || null, seq: cand.seq || null, pdate: cand.pdate || null });
   } catch { /* 금융위 재조회 실패 → 상호·사업자번호 기반 */ }
   // 금융위에 없거나 특정 못 해도, 식약처가 준 사업자번호가 있으면 국세청·국민연금·보험까지 간다
   return await finishLive(cand.corpNm, { corpNm: cand.corpNm, bzno: bz || null, addr: cand.addr || null, _lookup: cand._lookup || null });
@@ -4434,7 +4454,7 @@ async function finishLive(name, corp) {
     nps: npsLookup(nm, corp.bzno),
     maker: makerLookup(nm),
     // 의약품안전나라 업체정보 — 번지까지 있는 제조소 주소(공개 API는 시·군까지만)·업허가번호
-    nedrug: nedrugMaker(corp.corpNm || name),
+    nedrug: nedrugMaker(corp.corpNm || name, { seq: corp.seq, bz: corp.bzno, pdate: corp.pdate }),
     // CGMP 적합업소·회수 목록 — 실시간 우선, 느리거나 실패하면 7일 이내 저장본(liveFirstList)
     gmp: liveFirstList('vs_c_gmp', () => proxyGet('gmp', { rows: '500' })),
     // 공장 상세(면적)는 생산정보가 주는 공장관리번호를 키로 써야 해서 순서를 지킨다

@@ -212,7 +212,8 @@ function nbLedger() {
   if (_nbLedP) return _nbLedP;
   _nbLedP = fetch(`data/growth/makers-ledger.json?v=${typeof BUILD === 'number' ? BUILD : 0}`, { cache: 'default' })
     .then((r) => (r.ok ? r.json() : null))
-    .then((j) => (j && j.firms ? Object.values(j.firms).filter((r) => r && !r.g && r.n) : null))
+    // 식약처 업체 일련번호(id)를 함께 둔다 — 이름이 같은 두 업체의 주소를 가르는 열쇠
+    .then((j) => (j && j.firms ? Object.entries(j.firms).filter(([, r]) => r && !r.g && r.n).map(([id, r]) => ({ ...r, id })) : null))
     .catch(() => null);
   return _nbLedP;
 }

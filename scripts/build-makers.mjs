@@ -17,7 +17,9 @@ const NED_MAX = 40;                    // 대시보드에 띄울 신규 업체 �
 // 한 번에 다 받으면 오래 걸리므로 매 실행 이만큼씩 채워 몇 주에 걸쳐 명단을 메운다.
 const NED_BACKFILL = Number(process.env.NED_BACKFILL) || 400;   // 주간 makers.yml은 더 크게(1500)
 // 제조소 주소를 전부(ads) 받도록 바꾼 판 — 이 값이 아닌 업체는 다시 받는다(예전엔 첫 곳만, 목록 주소만 봤다)
-const AD_V = 2;
+// 3: 상호가 아니라 식약처 업체 일련번호(entpSeq)로 주소를 고른다 — 이름이 같은 두 업체(이시스코스메틱·(주)이시스코스메틱)가
+//    한 업체의 주소를 함께 쓰던 문제(2026-12)를 고치면서 전부 다시 받는다
+const AD_V = 3;
 const log = (...a) => console.log('[makers]', ...a);
 const notice = (t) => console.log(`::notice::${String(t).replace(/%/g, '%25').replace(/\r?\n/g, ' ').slice(0, 4000)}`);
 const nk = (s) => String(s || '').replace(/\(주\)|㈜|주식회사|유한회사|\(유\)|농업회사법인|\s/g, '').toLowerCase();
@@ -101,19 +103,22 @@ function splitSites(str) {
 // 의약품안전나라에서 제조소 주소를 전부 받는다. 목록의 주소 칸이 빈 업체가 많아(콜마스크 등 절반쯤)
 // 상세 화면의 「공장정보」 표를 먼저 보고, 없으면 목록 주소를 쓴다.
 const NEDRUG = 'https://nedrug.mfds.go.kr';
-async function nedrugAddrs(name) {
+async function nedrugAddrs(name, seq, known) {
   const nm = String(name || '').replace(/\(주\)|㈜|주식회사/g, '').trim();
   const url = `${NEDRUG}/pbp/CCBBA01/getList?searchYn=true&page=1&limit=50&cobCode=V&entpName=${encodeURIComponent(nm)}`;
   const UA = { headers: { 'User-Agent': 'Mozilla/5.0 vendor-scout' } };
-  const html = await (await fetchOk(url, UA, 2)).text();
+  // 전체 목록에서 이미 이 업체 줄(일련번호 일치)을 받았으면 검색을 건너뛴다
+  const html = known ? '' : await (await fetchOk(url, UA, 2)).text();
   const txt = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => {
     const href = (m[1].match(/href=["']([^"']*getItem[^"']*)["']/i) || [])[1];
     if (!href) return null;
     const tds = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((x) => txt(x[1]));
-    return { href: href.replace(/&amp;/g, '&'), name: tds[1] || '', addr: tds[4] || '' };
+    return { href: href.replace(/&amp;/g, '&'), name: tds[1] || '', addr: tds[4] || '', seq: (href.match(/entpSeq=(\d+)/) || [])[1] || '' };
   }).filter(Boolean);
-  const hit = rows.find((r) => nk(r.name) === nk(name));
+  // 같은 이름이 둘 이상일 수 있다 — 업체 일련번호가 맞는 줄만. 번호가 없으면 이름이 같은 줄이 하나일 때만
+  const same = rows.filter((r) => nk(r.name) === nk(name));
+  const hit = known || rows.find((r) => seq && r.seq === String(seq)) || (same.length === 1 ? same[0] : null);
   if (!hit) return [];
   let fac = [];
   try {
@@ -137,7 +142,7 @@ async function nedrugList() {
     const href = (m[1].match(/href=["']([^"']*getItem[^"']*)["']/i) || [])[1];
     if (!href) return null;
     const tds = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((x) => txt(x[1]));
-    return { seq: (href.match(/entpSeq=(\d+)/) || [])[1] || '', n: tds[1] || '', ind: tds[2] || '', p: d8(tds[3]), a: tds[4] || '' };
+    return { seq: (href.match(/entpSeq=(\d+)/) || [])[1] || '', href: href.replace(/&amp;/g, '&'), n: tds[1] || '', ind: tds[2] || '', p: d8(tds[3]), a: tds[4] || '' };
   }).filter((r) => r && r.seq);
   const first = await page(1);
   const total = Number(((txt(first).match(/총\s*([\d,]+)\s*건/) || [])[1] || '').replace(/,/g, '')) || 0;
@@ -227,14 +232,22 @@ export async function main() {
   const backfill = live.map(([id]) => id)
     .filter((id) => !showIds.has(id) && firms[id] && firms[id].adV !== AD_V)
     .sort((a, b) => firms[b].p.localeCompare(firms[a].p)).slice(0, NED_BACKFILL);
+  // 의약품안전나라 전체 목록(일련번호별 주소)이 있으면 상세를 열기 전에 목록 주소부터 번호로 맞춰 넣는다
+  if (ned) live.forEach(([id, r]) => {
+    const row = ned.map.get(id);
+    if (!row || r.adV === AD_V || !/\d/.test(row.a || '')) return;
+    const sp = splitSites(row.a).filter((x) => /\d/.test(x));
+    if (sp.length) { r.ad = sp[0]; if (sp.length > 1) r.ads = sp.slice(0, 8); else delete r.ads; r.adSrc = 'list'; }
+  });
   let nedOk = 0, nedErr = '', stop = false;
   const fill = async (id) => {
     if (stop) return;
     try {
-      const ads = await nedrugAddrs(firms[id].n);
+      const ads = await nedrugAddrs(firms[id].n, id, ned && ned.map.get(id) ? { href: ned.map.get(id).href, addr: ned.map.get(id).a } : null);
       firms[id].adTry = today; firms[id].adV = AD_V;
-      if (ads.length) { firms[id].ad = ads[0]; nedOk++; }
-      if (ads.length > 1) firms[id].ads = ads; else delete firms[id].ads;
+      if (ads.length) { firms[id].ad = ads[0]; firms[id].adSrc = 'detail'; nedOk++; if (ads.length > 1) firms[id].ads = ads; else delete firms[id].ads; }
+      // 번호로 이 업체 줄을 못 찾았으면 예전에 상호로 받아 둔(남의 것일 수 있는) 주소는 지운다
+      else if (firms[id].adSrc !== 'list') { delete firms[id].ad; delete firms[id].ads; }
     }
     catch (e) { nedErr = e.message; stop = true; }      // 사이트가 막히면 더 두드리지 않는다
   };
