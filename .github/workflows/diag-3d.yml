@@ -45,7 +45,7 @@ jobs:
               render(rep); const t = document.getElementById('rtab-area'); if (t) t.click();
               await new Promise((ok) => setTimeout(ok, wait));
               const R = currentReport, G = R.meta.geo;
-              const Bm = R.meta.bld || {}; return { name: R.meta.vendor_name, bld: { parts: (Bm.parts || []).length, b: (Bm.bldgs || []).map((x) => [x.dong, x.arch, x.lot]) }, geo: G ? { err: G.err, site: G.site && (G.site.bldgs || []).length, siteErr: G.site && G.site.bldErr, ref: G.ref && (G.ref.bldgs || []).length, refErr: G.ref && G.ref.bldErr } : null,
+              const Bm = R.meta.bld || {}; return { name: R.meta.vendor_name, bld: { err: Bm.err, retry: !!Bm.bldRetry || !!R.meta.bldRetry, parts: (Bm.parts || []).length, b: (Bm.bldgs || []).map((x) => [x.dong, x.arch, x.lot]) }, geo: G ? { err: G.err, site: G.site && (G.site.bldgs || []).length, siteErr: G.site && G.site.bldErr, ref: G.ref && (G.ref.bldgs || []).length, refErr: G.ref && G.ref.bldErr } : null,
                 cv: !!document.querySelector('.s3-cv'), miss: (document.querySelector('.s3-miss') || {}).innerText || '', lead: (document.querySelector('.tk-lead') || {}).innerText || '',
                 legend: (document.querySelector('.s3-legend') || {}).innerText || '', rows: [...document.querySelectorAll('.tk-row')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | ') };
             }, [process.env.NAME, wait]);

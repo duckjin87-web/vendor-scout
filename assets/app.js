@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 278;
+const BUILD = 279;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -8265,7 +8265,8 @@ function renderAreaTab(report) {
       : `<span class="sg-chip info">건평 약 ${py(B.arch)}평</span>`;
     const more = B ? `<details class="at-more"${ui.more ? ' open' : ''}><summary>필지·동별 내역 <small>${parts.length}개 필지 · ${(B.bldgs || []).length}동</small></summary>${lotsHtml()}${bldgHtml()}</details>` : '';
     const area = { html: `${sitesHtml()}${sumHtml()}${warnHtml()}${sg ? sgScaleAsks(B) : ''}${more}`, src: areaSrc(), badge: areaBadge };
-    const s3 = sg && B ? sg3dHtml(report, B) : null;
+    // 대장 면적이 없어도(조회 실패·지연) 브이월드 윤곽만으로 3D를 그린다 — 예전엔 대장이 늦으면 3D 카드가 통째로 빠졌다
+    const s3 = sg ? sg3dHtml(report, B) : null;
     // 실제 모양(예측) · 육면체(부피) 두 보기 — 윤곽이 없으면 육면체만
     const boxSrc = ['육면체: 건축물대장 건축면적을 정사각형 바닥으로, 층수를 높이로 세운 상자 — 바닥은 같은 축척, 높이는 보기 쉽게 과장', '부피(추정) = 연면적 × 층 높이 4.5m'];
     const view = s3 ? ui.view : 'box';
@@ -8277,7 +8278,7 @@ function renderAreaTab(report) {
         src: [...s3.src, ...boxSrc], badge: s3.badge }
       : (() => {
         // 3D를 못 그리는 이유를 숨기지 않는다 — 받는 중·실패·지도에 윤곽 없음. 실패면 다시 받기 버튼
-        const why = sg && B && typeof sg3dWhy === 'function' ? sg3dWhy(report, B) : null;
+        const why = sg && typeof sg3dWhy === 'function' ? sg3dWhy(report, B) : null;
         const note = why ? `<p class="s3-miss">${esc(why.text)}${why.busy || why.none ? '' : ' <button type="button" class="nb-btn sm" data-act="s3-retry">다시 받기</button>'}${why.busy || why.none ? '' : '<br><small>그동안은 건축물대장 면적의 육면체로 비교합니다.</small>'}</p>` : '';
         return { html: `${note}<div data-slot="cmp"></div>`, src: ['건물 윤곽(브이월드)을 받지 못하면 건축물대장 면적의 육면체로만 비교합니다', ...boxSrc] };
       })();
@@ -8319,13 +8320,13 @@ function renderAreaTab(report) {
     if (ui.editing) { const i = wrap.querySelector('#atAddrIn'); if (i) { i.focus(); i.select(); } }
   };
   // 면적이 바뀌면 리포트의 면적·소재지 칸도 같은 값으로 고친 뒤 전부 다시 그린다(탭은 그대로 유지)
-  const commit = async (bld) => {
+  const commit = async (bld, auto) => {
     // 고친 주소도 오피스형 건물 호실이면 호실 면적을 다시 붙인다
     if (bld && bld.arch) await bldAttachUnit(bld, bld.queried, [bld.queried, ...reportUnitTexts(report)]).catch(() => {});
     // 다른 제조소로 바꾸면 부지·건물 윤곽(브이월드)도 그 주소로 다시 받는다 — 예전엔 처음 제조소 모양이 그대로 남았다
     if (M.geo && bld && bld.queried && M.geo.addr !== bld.queried) delete M.geo;
     M.bld = bld;
-    M.bldUser = true;          // 늦게 온 자료로 리포트를 다시 그려도 사용자가 고친 면적은 지킨다
+    if (!auto) M.bldUser = true;          // 늦게 온 자료로 리포트를 다시 그려도 사용자가 고친 면적은 지킨다
     const cap = report.capacity || [];
     const i = cap.findIndex((x) => x.key === '공장 건축면적 (건평)');
     if (i >= 0 && window.areaFieldFromBld) cap[i] = window.areaFieldFromBld(bld && bld.arch ? { ok: true, data: bld } : { ok: false, err: bld && bld.err, queried: bld && bld.queried }, null, null, today());
@@ -8334,6 +8335,17 @@ function renderAreaTab(report) {
     saveLastReport(report);
     render(report, { noScroll: true });
   };
+  // 건축물대장 조회가 실패(시간 초과·일시 장애)한 채 들어왔으면 한 번 조용히 다시 조회한다
+  // — 다시 검색했을 때 대장이 늦어 면적·3D·입차가 빠지던 문제
+  if (!B && M.bld && M.bld.err && M.bld.queried && !M.bldRetry && !/없습니다|찾지 못|주소가 없|지번으로/.test(M.bld.err)) {
+    M.bldRetry = Date.now();
+    (async () => {
+      const q = M.bld.queried;
+      const main = { ...(await bldAreaLookup(q, { name: M.vendor_name })), queried: q };
+      const bld = await bldWithLots(main, [], M.vendor_name, {});
+      if (bld && bld.arch && !(M.bld && M.bld.arch)) await commit({ queried: q, ...bld }, true);
+    })().catch(() => { /* 그대로 둔다 — 주소 수정으로 다시 조회 */ });
+  }
   const run = async (kind, job) => {
     ui.busy = kind; ui.err = ''; ui.lotErr = ''; paint();
     try { await job(); } catch (x) {
