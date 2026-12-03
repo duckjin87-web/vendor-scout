@@ -163,7 +163,11 @@ export async function main() {
   if (!KEY) { notice('제조업 명단: DATA_GO_KR_API_KEY가 없어 건너뜀'); return; }
   fs.mkdirSync(OUT, { recursive: true });
   const now = Date.now(), today = ymd(now);
-  const { all, total } = await register();
+  // 식약처 공개 API가 막혀도(2026-12-03 키 미승인 403) 의약품안전나라 전체 목록만으로 명단을 갱신한다.
+  // 사업자번호는 지난 명단 값을 그대로 두고, 새로 생긴 업체는 번호 없이 들어간다(API가 돌아오면 채워진다).
+  let reg = null, regErr = '';
+  try { reg = await register(); } catch (e) { regErr = e.message; log(`공개 API 실패: ${e.message} — 의약품안전나라 목록으로 갱신`); }
+  const { all, total } = reg || { all: [], total: 0 };
   const isMaker = (x) => /제조/.test(String(x.INDUTY || '')) && !/판매/.test(String(x.INDUTY || ''));
   const makers = all.filter(isMaker);
   // 사업자번호별 다른 기록 — 기존 책임판매업자·기존 제조사의 새 공장 표시용
@@ -177,6 +181,7 @@ export async function main() {
   log(`명단 ${all.length}/${total} · 제조 ${makers.length}`);
   let ned = null, nedListErr = '';
   try { ned = await nedrugList(); log(`의약품안전나라 ${ned.total}곳`); } catch (e) { nedListErr = e.message; log(`의약품안전나라 목록 실패: ${e.message}`); }
+  if (!reg && !ned) throw new Error(`공개 API(${regErr})와 의약품안전나라 목록(${nedListErr}) 모두 실패`);
   const GRACE = ymd(now - 14 * DAY).replace(/-/g, '');   // 갓 허가된 곳은 사이트 반영이 늦을 수 있어 2주 유예
 
   const prev = readJson('makers-ledger.json');
@@ -307,7 +312,7 @@ export async function main() {
   const runs = [...((prev && prev.runs) || []), { at: today, total: live.length, added: addedReal.length, removed: removedReal.length, renamed: renames.length, ned: ned ? ned.total : null, base }].slice(-104);
   const doc = {
     builtAt: new Date(now).toISOString(), at: today, prevAt: base ? null : prev.at, base,
-    source: '식약처 화장품 제조업 허가 명단(공개 API) · 의약품안전나라 화장품제조업 목록(대조) · 인원 국민연금 월간 파일',
+    source: reg ? '식약처 화장품 제조업 허가 명단(공개 API) · 의약품안전나라 화장품제조업 목록(대조) · 인원 국민연금 월간 파일' : '의약품안전나라 화장품제조업 목록(식약처 공개 API 응답 없음) · 인원 국민연금 월간 파일', apiErr: regErr || null,
     ned: ned ? { total: ned.total, apiOnly: Object.values(firms).filter((r) => r.g && r.gw === 'ned').length, nedOnly: nedOnly.length } : { err: nedListErr },
     npsYm: snap ? snap.ym : null, gmpOk: !!gmp, gmpN: gmp ? gmp.n : null, jobsAt: jobs ? jobs.builtAt : null,
     total: live.length, counts: { d30: cnt(30), d90: cnt(90), d365: cnt(365), added: addedReal.length, removed: removedReal.length, removedAll: goneAll, renamed: renames.length },
@@ -315,6 +320,7 @@ export async function main() {
   };
   fs.writeFileSync(path.join(OUT, 'makers-ledger.json'), JSON.stringify({ v: 1, at: today, runs, firms }));
   fs.writeFileSync(path.join(OUT, 'makers.json'), JSON.stringify(doc));
+  if (regErr) notice(`식약처 공개 API 실패(${regErr}) — 이번 갱신은 의약품안전나라 목록 기준. data.go.kr 「식품의약품안전처_화장품 제조업 정보」 활용신청 상태를 확인하세요`);
   notice(`제조업 명단 ${live.length}곳${base ? ' (첫 실행 — 기준 명단 저장)' : ` · 지난 조회(${prev.at}) 대비 추가 ${addedReal.length} · 빠짐 ${removedReal.length} · 상호변경 ${renames.length}`}`
     + ` · 의약품안전나라 ${ned ? `${ned.total}곳(API에만 남은 곳 이번 ${nedGone.length} · 사이트에만 ${nedOnly.length})` : `대조 못 함(${nedListErr})`} · 누적 빠짐 ${goneAll}`
     + ` · CGMP 목록 ${gmp ? `${gmp.n}건(전체 명단 중 적합 ${live.filter(([, r]) => gmp.names.has(nk(r.n))).length}곳 · 신규 중 ${recent.filter((r) => r.gmp).length}곳)` : '조회 실패'}`
