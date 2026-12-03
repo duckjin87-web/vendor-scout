@@ -1,0 +1,42 @@
+name: Diagnose API key approvals
+
+# 배포 사이트 프록시(Vercel 키)와 GitHub Secret 키로 같은 공공 API를 한 번씩 불러, 어느 서비스가 미승인인지 비교한다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Probe
+        env:
+          SITE: ${{ inputs.site }}
+          KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+        run: |
+          cat > d.mjs <<'JS'
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 600));
+          const S = process.env.SITE.replace(/\/$/, ''), K = process.env.KEY;
+          const brief = (t) => { const m = String(t).match(/SERVICE_KEY_IS_NOT_REGISTERED|LIMITED_NUMBER|DEADLINE|NO_OPENAPI_SERVICE|totalCount"?\s*[:>]\s*"?(\d+)/); return m ? m[0] : String(t).slice(0, 120); };
+          const get = async (u) => { try { const r = await fetch(u, { signal: AbortSignal.timeout(25000) }); return `HTTP ${r.status} ${brief(await r.text())}`; } catch (e) { return 'ERR ' + e.message; } };
+          const tests = [
+            ['maker 식약처 제조업', 'maker', { numOfRows: '1', pageNo: '1' }, 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService01/getCsmtcsMfcrtrInfoList01', { type: 'json', numOfRows: '1', pageNo: '1' }],
+            ['rpt 기능성 보고품목', 'rpt', { entp_name: '한국콜마', numOfRows: '1' }, null, null],
+            ['gmp CGMP', 'gmp', { numOfRows: '1' }, 'https://apis.data.go.kr/1471000/CsmtcsGmpStbltCompInfo/getCsmtcsGmpStbltCompInfo', { type: 'json', numOfRows: '1', pageNo: '1' }],
+            ['recall 회수', 'recall', { numOfRows: '1' }, null, null],
+            ['nps 국민연금', 'npsSearch', { wkplNm: '한국콜마', numOfRows: '1' }, null, null],
+            ['corp 금융위', 'corp', { corpNm: '한국콜마', numOfRows: '1' }, null, null],
+          ];
+          for (const [label, svc, q, direct, dq] of tests) {
+            const viaSite = await get(`${S}/api/proxy?service=${svc}&${new URLSearchParams(q)}`);
+            const viaGh = direct ? await get(`${direct}?${new URLSearchParams({ serviceKey: K, ...dq })}`) : '-';
+            n(`${label} :: 사이트(Vercel 키) ${viaSite} ‖ GitHub Secret 키 ${viaGh}`);
+          }
+          JS
+          node d.mjs
