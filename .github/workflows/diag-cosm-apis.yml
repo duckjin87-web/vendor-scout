@@ -1,0 +1,57 @@
+name: Diagnose cosmetics open APIs
+
+# 공공데이터포털에서 '화장품' Open API 목록을 찾아, 각 API 화면에 적힌 요청 주소(apis.data.go.kr/1471000/…)를 모으고
+# 우리 키(Secret)로 한 번씩 불러 승인 여부·건수·항목 이름을 본다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      keyword: { description: '검색어', required: true, type: string, default: '화장품' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Probe
+        env:
+          KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          KW: ${{ inputs.keyword }}
+        run: |
+          cat > d.mjs <<'JS'
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 1500));
+          const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36' };
+          const get = async (u, t = 25000) => { try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(t) }); return { s: r.status, t: await r.text() }; } catch (e) { return { s: 0, t: e.message }; } };
+          const pages = [];
+          for (let p = 1; p <= 3; p++) {
+            const r = await get(`https://www.data.go.kr/tcs/dss/selectDataSetList.do?dType=API&keyword=${encodeURIComponent(process.env.KW)}&currentPage=${p}&perPage=40`);
+            const items = [...r.t.matchAll(/href="(\/data\/(\d+)\/openapi\.do)"[\s\S]{0,400}?<span class="title">([\s\S]*?)<\/span>/g)].map((m) => ({ href: m[1], id: m[2], title: m[3].replace(/<[^>]+>|\s+/g, ' ').trim() }));
+            if (!items.length) { n(`목록 ${p}쪽 비어 있음 HTTP ${r.s} 길이 ${r.t.length} ${r.t.slice(0, 200)}`); break; }
+            items.forEach((x) => { if (!pages.some((y) => y.id === x.id)) pages.push(x); });
+          }
+          n(`검색 '${process.env.KW}' API ${pages.length}건 :: ${pages.map((p) => `${p.id} ${p.title}`).join(' ‖ ')}`);
+          const sel = pages.filter((p) => /식품의약품안전처|식약처/.test(p.title) || true).slice(0, 40);
+          for (const p of sel) {
+            const d = await get(`https://www.data.go.kr${p.href}`);
+            const urls = [...new Set([...d.t.matchAll(/https?:\/\/apis\.data\.go\.kr\/[A-Za-z0-9_\/.-]+/g)].map((m) => m[0].replace(/[.,]$/, '')))];
+            const ops = [...new Set([...d.t.matchAll(/(?:get|Get)[A-Za-z0-9_]{6,}/g)].map((m) => m[0]))].slice(0, 12);
+            n(`[${p.id}] ${p.title} :: 주소 ${urls.join(' , ') || '없음'} :: 오퍼레이션 후보 ${ops.join(',')}`);
+            // 주소마다 오퍼레이션을 붙여 한 번씩 불러 본다
+            const bases = urls.filter((u) => /1471000/.test(u));
+            for (const b of bases.slice(0, 3)) {
+              const tryUrls = /\/get[A-Za-z]/i.test(b.split('/').pop()) ? [b] : ops.map((o) => `${b.replace(/\/$/, '')}/${o}`).slice(0, 4);
+              for (const u of tryUrls) {
+                const q = new URLSearchParams({ serviceKey: process.env.KEY, type: 'json', pageNo: '1', numOfRows: '2' });
+                const r = await get(`${u}?${q}`);
+                const tc = (r.t.match(/"totalCount"\s*:\s*"?(\d+)/) || [])[1];
+                const err = (r.t.match(/SERVICE_KEY_IS_NOT_REGISTERED|NO_OPENAPI_SERVICE|LIMITED_NUMBER|DEADLINE[A-Z_]*|API not found|Unauthorized/) || [])[0];
+                let fields = ''; try { const j = JSON.parse(r.t); const b2 = j.body || (j.response && j.response.body) || {}; let it = b2.items; if (it && it.item) it = it.item; it = Array.isArray(it) ? it : it ? [it] : []; if (it[0]) fields = JSON.stringify(it[0]).slice(0, 500); } catch { /* xml */ }
+                n(`   → ${u.replace('https://apis.data.go.kr', '')} HTTP ${r.s} ${err || ''} ${tc ? `총 ${tc}건` : ''} ${fields || r.t.replace(/\s+/g, ' ').slice(0, 160)}`);
+              }
+            }
+          }
+          JS
+          node d.mjs
