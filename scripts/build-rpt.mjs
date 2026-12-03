@@ -5,7 +5,7 @@
 // 리포트가 업체별 보고품목을 바로 부를 수 없어, 전체(약 20만 건)를 매주 받아 사업자번호별로 묶어 둔다.
 //   data/rpt/XX.json  — 사업자번호 앞 두 자리별 { 사업자번호: { n: 업체명, c: 전체 건수, i: [[품목명, 보고일, 기능성, 제조원]] } }
 //   data/rpt/meta.json — 받은 날·건수
-// 취하(CANCEL_APPROVAL_YN=Y)된 품목은 뺀다. 업체당 최근 400건까지만 둔다(건수 c는 전체).
+// 취하(CANCEL_APPROVAL_YN=Y)된 품목은 뺀다. 업체당 최근 2,000건까지만 둔다(건수 c는 전체).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -63,7 +63,7 @@ async function main() {
   const shards = new Map();
   by.forEach((o, bz) => {
     o.i.sort((a, b) => b[1].localeCompare(a[1]));
-    o.i = o.i.slice(0, 400).map((r) => (r[3] ? r : r.slice(0, 3)));
+    o.i = o.i.slice(0, 2000).map((r) => (r[3] ? r : r.slice(0, 3)));
     const k = bz.slice(0, 2);
     if (!shards.has(k)) shards.set(k, {});
     shards.get(k)[bz] = o;
