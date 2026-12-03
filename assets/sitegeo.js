@@ -184,7 +184,16 @@ function sgMineModel(S, B) {
   // 대장 동 — 이 필지 동만(여러 필지를 합친 대장이면 지번으로 거른다. 지번이 없는 동은 남긴다)
   const tail = String((S.parcel && S.parcel.addr) || '').trim().split(/\s+/).slice(-2).join(' ');
   const multi = B && B.parts && B.parts.length > 1;
-  const reg = B && !B.unit && Array.isArray(B.bldgs) ? B.bldgs.filter((b) => !multi || !b.lot || (tail && String(b.lot).replace(/\s+/g, ' ').endsWith(tail))) : [];
+  let reg = B && !B.unit && Array.isArray(B.bldgs) ? B.bldgs.filter((b) => !multi || !b.lot || (tail && String(b.lot).replace(/\s+/g, ' ').endsWith(tail))) : [];
+  // 동별 목록이 비었으면(표제부 조회 실패 등) 대장 건평과 지도 윤곽의 차이만큼을 '지도에 없는 건물' 하나로 본다
+  if (!reg.length && B && !B.unit && B.arch && !multi) {
+    const mapFoot = S.bldgs.reduce((a, b) => { const r = b.ring.map(sgM(sgCentroid(b.ring))); return a + sgArea(r); }, 0);
+    const diff = B.arch - mapFoot;
+    if (diff > Math.max(30, mapFoot * 0.1)) {
+      reg = S.bldgs.map((b, i) => ({ dong: `지도 ${i + 1}`, arch: sgArea(b.ring.map(sgM(sgCentroid(b.ring)))), floors: b.floors || null }))
+        .concat([{ dong: '지도에 없는 건물', name: '지도에 없는 건물', arch: diff, floors: B.tot ? Math.max(1, Math.min(15, Math.round(B.tot / B.arch))) : 1 }]);
+    }
+  }
   // 기억해 둔 모형은 대장 동 구성이 같을 때만 다시 쓴다(대장이 늦게 오거나 바뀌면 새로 만든다)
   const key = `${reg.map((b) => `${b.dong || b.name}:${b.arch}:${b.floors}`).join('|')}`;
   const hit = _sgMineMemo.get(S); if (hit && hit.key === key) return hit.g;
