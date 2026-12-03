@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 280;
+const BUILD = 281;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -8129,7 +8129,7 @@ function renderAreaTab(report) {
       ? '<p class="tk-lead">지식산업센터 등 <b>여러 회사가 입주한 건물</b>이라 대지·마당이 건물 전체 몫입니다 — 차량은 <b>공용 하역장·화물 엘리베이터</b> 기준으로 관리사무소에 확인하세요.</p>'
       : T.geo
         ? `<p class="tk-lead">마당(필지 − 건물) <b>약 ${py(T.yard)}평</b> (${m2(T.yard)}) 중 <b>폭 ${SG_LANE_W}m 이상으로 트인 땅은 약 ${py(T.usable)}평</b> (${m2(T.usable)}) — 건물 사이·담장 옆 좁은 띠는 차가 쓰기 어려워 뺐습니다.`
-          + `${E.est && E.est.length ? ` 지도에 윤곽이 없는 ${E.est.map((b) => `${esc(!b.name ? '부속동' : /(동|건물)$/.test(b.name) ? b.name : `${b.name}동`)}(${m2(b.arch)})`).join(', ')}은 대장 면적만큼 빈 땅에 세워 마당에서 뺐습니다(위치 추정 — 3D 그림의 점선 상자).` : ''}`
+          + `${E.est && E.est.length && E.est.every((b) => b.name === '지도에 없는 건물') ? ` 대장 건평이 지도 윤곽보다 ${m2(E.est.reduce((a, b) => a + (b.arch || 0), 0))} 넓어, 그만큼의 건물을 빈 땅에 세워 마당에서 뺐습니다(위치 추정 — 3D 그림의 점선 상자).` : E.est && E.est.length ? ` 지도에 윤곽이 없는 ${E.est.map((b) => `${esc(!b.name ? '부속동' : /(동|건물)$/.test(b.name) ? b.name : `${b.name}동`)}(${m2(b.arch)})`).join(', ')}은 대장 면적만큼 빈 땅에 세워 마당에서 뺐습니다(위치 추정 — 3D 그림의 점선 상자).` : ''}`
           + ` <small>대장 계산(대지 − 건평)으로는 ${py(T.regYard)}평이지만 실제로 트인 땅은 이보다 좁습니다. 3D 규모 비교 그림에 마당을 칠해 두었습니다.</small>`
           + ` <b>${T.max ? `${esc(T.max)}까지 입차 예상` : '1톤도 마당 안 정차가 어렵습니다 — 도로변 하역 예상'}</b></p>`
         : `<p class="tk-lead">마당(대지 − 건평) <b>약 ${py(T.yard)}평</b> (${m2(T.yard)}) · 차가 쓸 수 있는 넓이는 마당의 80%인 약 ${m2(T.usable)}로 봤습니다.`
