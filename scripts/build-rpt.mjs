@@ -30,8 +30,10 @@ async function page(p, rows) {
 
 async function main() {
   if (!KEY) { notice('보고품목 색인: DATA_GO_KR_API_KEY가 없어 건너뜀'); return; }
-  let rows = 1000;
-  const first = await page(1, rows);
+  // 한 쪽 최대 건수가 서비스마다 다르다 — 큰 값이 거부되면(0건) 작은 값으로 다시
+  let rows = 500, first = await page(1, rows);
+  if (!first.total) { rows = 100; first = await page(1, rows); }
+  if (!first.total) throw new Error('보고품목 0건 — 응답 확인 필요');
   if (first.items.length < Math.min(rows, first.total)) rows = first.items.length || 100;   // 한 쪽 최대가 1000보다 작으면 그 크기로
   const pages = Math.ceil(first.total / rows);
   const all = [...first.items];

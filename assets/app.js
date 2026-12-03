@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 275;
+const BUILD = 276;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -4452,6 +4452,33 @@ function liveProgPaint() {
 // 경과 시간 표시를 1초마다 갱신(로딩 화면이 떠 있을 때만)
 setInterval(() => { if (liveProg.stage === 'src' && document.querySelector('[data-ld-prog]')) liveProgPaint(); }, 1000);
 
+// ── 기능성화장품 보고품목 ── 2026-12 새 API(FtnltCosmRptPrdlstInfoService01)는 품목 조회에 업체 필터가 없어
+// 매주 전체를 받아 사업자번호별로 묶은 색인(data/rpt/앞두자리.json, rpt.yml)을 읽는다.
+// 리포트 조립(samples.js)이 예전 응답 모양을 그대로 쓰도록 품목명·보고일·기능성·제형(품목명에서 추정)을 옛 이름으로 돌려준다.
+const RPT_FORMS = [['선크림', /선\s*(크림|로션|스틱|스프레이|밀크|젤|에센스|쿠션)|sun/i], ['쿠션·파운데이션', /쿠션|파운데이션|비비|BB|CC|컨실러/i], ['마스크·팩', /마스크|팩/],
+  ['크림', /크림/], ['로션·에멀전', /로션|에멀[젼전]|밀크/], ['에센스·세럼·앰플', /에센스|세럼|앰플|앰풀/], ['토너·스킨', /토너|스킨|미스트/], ['클렌징', /클렌|폼|워시/], ['오일·밤', /오일|밤\b|balm/i], ['젤', /젤|겔/], ['헤어', /샴푸|트리트먼트|헤어|토닉/], ['염모', /염모|컬러|새치/]];
+const rptShards = new Map();
+async function rptIndexLookup(bzno, nm, corp) {
+  const bzs = [...new Set([bzno, corp && corp._lookup && corp._lookup.prevBz].map((v) => String(v || '').replace(/\D/g, '')).filter((v) => v.length === 10))];
+  if (!bzs.length) throw new Error('사업자번호 없음 — 보고품목 색인은 사업자번호로 찾습니다');
+  const items = [];
+  let firmName = '';
+  for (const bz of bzs) {
+    const k = bz.slice(0, 2);
+    if (!rptShards.has(k)) rptShards.set(k, fetch(`data/rpt/${k}.json?v=${BUILD}-${new Date().toISOString().slice(0, 10)}`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => { rptShards.delete(k); return null; }));
+    const sh = await rptShards.get(k);
+    if (sh === null) throw new Error('보고품목 색인을 읽지 못했습니다');
+    const o = sh && sh[bz];
+    if (!o) continue;
+    firmName = firmName || o.n;
+    o.i.forEach(([n, d, fx, mf]) => items.push({ ITEM_NAME: n, REPORT_DAY: d, ENTP_NAME: o.n, EFFECT: fx || '', MANUF_NAME: mf || '',
+      DOSAGE_FORM: (RPT_FORMS.find(([, re]) => re.test(n)) || [])[0] || '' }));
+  }
+  // 업체명이 리포트 상호와 달라도 사업자번호가 같으면 같은 회사다 — 조립 단계의 상호 필터를 통과하도록 상호를 함께 싣는다
+  items.forEach((x) => { x.VENDOR = nm; });
+  return { body: { items, totalCount: items.length }, __rptIndex: { name: firmName, bz: bzs } };
+}
+
 async function finishLive(name, corp) {
   // ── 업체 특정 안전장치 ── 조회 근거(식약처 명단 등)가 정한 사업자번호와 넘어온 법인의 번호가 다르면
   // 그 법인은 이름만 같은 다른 회사다. 금융위 값(법인번호·대표·본점·재무)을 버리고 근거 번호로만 조회한다.
@@ -4473,7 +4500,7 @@ async function finishLive(name, corp) {
     bizWeb: bizWebP.then((w) => { if (!w) throw new Error('웹 사업자정보 없음'); return w; }),
     finance: corp.crno ? financeLookup(corp.crno)
       : bizWebP.then((w) => (w && w.crno ? financeLookup(w.crno) : Promise.reject(new Error('법인등록번호 없음')))),
-    rpt: proxyGet('rpt', { name: nm, rows: '100' }),
+    rpt: rptIndexLookup(corp.bzno, nm, corp),
     nps: npsLookup(nm, corp.bzno),
     maker: makerLookup(nm),
     // 의약품안전나라 업체정보 — 번지까지 있는 제조소 주소(공개 API는 시·군까지만)·업허가번호

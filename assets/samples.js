@@ -1468,7 +1468,7 @@ function assembleLiveReport(name, corp, res) {
     })(),
     f('기능성 보고품목 수', rl.length || null, rl.length ? (fresh.length ? 'A' : 'C') : 'D', '식약처 보고품목 API', rl.length ? today : null,
       rl.length ? `전체 ${rl.length}건 · 최근 5년 ${fresh.length}건${fresh.length ? '' : ' — 최근 신고 없음(과거 이력)'}` : why('rpt', rptEmpty)),
-    f('신고 제형 분포', allForms.length ? allForms.join(', ') : null, 'C', '식약처 보고품목 API', allForms.length ? today : null, allForms.length ? 'CAPA 직접 데이터 아님 — 실사 확인' : why('rpt', rptEmpty)),
+    f('신고 제형 분포', allForms.length ? allForms.join(', ') : null, 'C', '식약처 보고품목(주간 색인)', allForms.length ? today : null, allForms.length ? '보고 품목명에서 추정한 제형 — CAPA 직접 데이터 아님, 실사 확인' : why('rpt', rptEmpty)),
     // 연도별 추이 — 재무제표보다 먼저 움직인다. 숫자보다 '방향'이 중요하다.
     f('보고품목 연도별 추이',
       yearStat.years.some((y) => y.n) ? yearStat.years.map((y) => `${String(y.year).slice(2)}년 ${y.n}건`).join(' · ') : null,
