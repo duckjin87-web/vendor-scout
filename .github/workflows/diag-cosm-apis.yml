@@ -28,12 +28,12 @@ jobs:
           const pages = [];
           for (let p = 1; p <= 3; p++) {
             const r = await get(`https://www.data.go.kr/tcs/dss/selectDataSetList.do?dType=API&keyword=${encodeURIComponent(process.env.KW)}&currentPage=${p}&perPage=40`);
-            const items = [...r.t.matchAll(/href="(\/data\/(\d+)\/openapi\.do)"[\s\S]{0,400}?<span class="title">([\s\S]*?)<\/span>/g)].map((m) => ({ href: m[1], id: m[2], title: m[3].replace(/<[^>]+>|\s+/g, ' ').trim() }));
+            const items = [...r.t.matchAll(/<a href="(\/data\/(\d+)\/openapi\.do)">([\s\S]*?)<\/a>/g)].map((m) => ({ href: m[1], id: m[2], title: m[3].replace(/<[^>]+>|\s+/g, ' ').trim() }));
             if (!items.length) { const at = r.t.indexOf('openapi.do'); const at2 = r.t.indexOf('/data/1'); n(`목록 ${p}쪽 비어 있음 HTTP ${r.s} 길이 ${r.t.length} :: openapi.do@${at} ${r.t.slice(Math.max(0, at - 600), at + 300).replace(/\s+/g, ' ')} :: /data/@${at2} ${r.t.slice(Math.max(0, at2 - 300), at2 + 600).replace(/\s+/g, ' ')}`); break; }
             items.forEach((x) => { if (!pages.some((y) => y.id === x.id)) pages.push(x); });
           }
           n(`검색 '${process.env.KW}' API ${pages.length}건 :: ${pages.map((p) => `${p.id} ${p.title}`).join(' ‖ ')}`);
-          const sel = pages.filter((p) => /식품의약품안전처|식약처/.test(p.title) || true).slice(0, 40);
+          const sel = pages.filter((p) => /식품의약품안전처|식약처/.test(p.title)).slice(0, 40);
           for (const p of sel) {
             const d = await get(`https://www.data.go.kr${p.href}`);
             const urls = [...new Set([...d.t.matchAll(/https?:\/\/apis\.data\.go\.kr\/[A-Za-z0-9_\/.-]+/g)].map((m) => m[0].replace(/[.,]$/, '')))];
