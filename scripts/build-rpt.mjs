@@ -16,7 +16,8 @@ const notice = (t) => console.log(`::notice::${String(t).replace(/%/g, '%25').re
 const log = (...a) => console.log('[rpt]', ...a);
 
 async function page(p, rows) {
-  for (let i = 0; i < 4; i++) {
+  // 20만 건을 받는 동안 한두 번 끊기는 일이 있다 — 넉넉히 다시 시도한다(최대 8번, 점점 길게)
+  for (let i = 0; i < 8; i++) {
     try {
       const r = await fetch(`${BASE}?${new URLSearchParams({ serviceKey: KEY, type: 'json', pageNo: String(p), numOfRows: String(rows) })}`, { signal: AbortSignal.timeout(60000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -24,7 +25,7 @@ async function page(p, rows) {
       const b = j.body || (j.response && j.response.body) || {};
       let it = b.items; if (it && it.item) it = it.item;
       return { total: Number(b.totalCount) || 0, items: Array.isArray(it) ? it : it ? [it] : [] };
-    } catch (e) { if (i === 3) throw e; await new Promise((res) => setTimeout(res, 2000 * (i + 1))); }
+    } catch (e) { if (i === 7) throw e; await new Promise((res) => setTimeout(res, 3000 * (i + 1))); }
   }
 }
 
@@ -37,10 +38,10 @@ async function main() {
   if (first.items.length < Math.min(rows, first.total)) rows = first.items.length || 100;   // 한 쪽 최대가 1000보다 작으면 그 크기로
   const pages = Math.ceil(first.total / rows);
   const all = [...first.items];
-  for (let p = 2; p <= pages; p += 4) {
-    const got = await Promise.all([p, p + 1, p + 2, p + 3].filter((x) => x <= pages).map((x) => page(x, rows)));
+  for (let p = 2; p <= pages; p += 3) {
+    const got = await Promise.all([p, p + 1, p + 2].filter((x) => x <= pages).map((x) => page(x, rows)));
     got.forEach((g) => all.push(...g.items));
-    if (p % 40 === 2) log(`${all.length}/${first.total}`);
+    if (p % 60 === 2) log(`${all.length}/${first.total}`);
   }
   if (all.length < first.total * 0.98) throw new Error(`보고품목을 다 받지 못함 (${all.length}/${first.total})`);
   const yn = (v) => String(v || '').toUpperCase() === 'Y';
