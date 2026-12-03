@@ -759,6 +759,7 @@ function mkBadges(r) {
       : r.add ? '<span class="mk-b new">이번 조회 추가</span>' : '',
     r.gmp === true ? '<span class="mk-b ok" title="식약처 CGMP(우수화장품 제조 및 품질관리기준) 적합업소 목록에 상호가 있음">CGMP 적합</span>'
       : r.gmp === false ? '<span class="mk-b dim" title="식약처 CGMP 적합업소 목록에 상호가 없음(신청 전·심사 중이거나 미신청)">CGMP 미등재</span>' : '',
+    r.st ? `<span class="mk-b warn" title="의약품안전나라 화장품제조업 목록에 표시된 영업 상태">${esc(r.st)}</span>` : '',
     r.on ? `<span class="mk-b warn" title="지난 조회 때 상호">상호 변경 · 이전 ${esc(r.on)}</span>` : '',
     r.live ? '' : r.nps != null ? `<span class="mk-b ok" title="국민연금 월간 파일(사업자번호 앞 6자리·상호 일치)">국민연금 ${r.nps.toLocaleString()}명</span>` : '<span class="mk-b dim" title="국민연금 월간 파일에 아직 없음(직원 3인 미만이거나 반영 전)">국민연금 미가입</span>',
     r.job ? `<span class="mk-b warn">채용공고 ${r.job}건</span>` : '',

@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 274;
+const BUILD = 275;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -2464,7 +2464,7 @@ async function ledgerCandidates(name) {
     seen.add(dk);
     out.push({ corpNm: r.n, addr: r.ad || r.a || '', bzno: r.bz || null, seq: r.id || null,
       pdate: fmtDate(String(r.p || '').replace(/\D/g, '')) || null, mfds: true, ledger: true,
-      _exact: score === 1, _score: score, _why: r.live ? `${why} · 주간 집계 이후 신규(현시점 대조)` : why });
+      _exact: score === 1, _score: score, st: r.st || null, _why: `${r.live ? `${why} · 주간 집계 이후 신규(현시점 대조)` : why}${r.st ? ` · 의약품안전나라 「${r.st}」 표시 업체` : ''}` });
   });
   return out.sort((a2, b2) => b2._score - a2._score).slice(0, 12);
 }

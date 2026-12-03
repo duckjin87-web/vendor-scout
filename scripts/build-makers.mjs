@@ -28,6 +28,13 @@ const d8 = (s) => String(s || '').replace(/\D/g, '').slice(0, 8);
 const iso8 = (s) => (s && s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : null);
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(path.join(OUT, f), 'utf8')); } catch { return null; } };
 
+// HTML 엔티티(&#39; &quot; 등)를 글자로 — 안 풀면 「르수아(L'e sua)」가 상호 변경으로 잡힌다
+const decodeEnt = (s) => String(s || '').replace(/&nbsp;/g, ' ').replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d))).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+  .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+// 의약품안전나라 목록은 상호 뒤에 영업 상태를 붙인다 — 「아롱공방(휴업)」. 상호와 상태를 나눈다
+const STATUS_RE = /\s*\((휴업|폐업|취소|말소|정지)\)\s*$/;
+const splitStatus = (n) => { const m = String(n || '').match(STATUS_RE); return { n: String(n || '').replace(STATUS_RE, '').trim(), st: m ? m[1] : null }; };
+
 async function fetchOk(url, init = {}, tries = 3) {
   let last;
   for (let i = 0; i < tries; i++) {
@@ -109,7 +116,7 @@ async function nedrugAddrs(name, seq, known) {
   const UA = { headers: { 'User-Agent': 'Mozilla/5.0 vendor-scout' } };
   // 전체 목록에서 이미 이 업체 줄(일련번호 일치)을 받았으면 검색을 건너뛴다
   const html = known ? '' : await (await fetchOk(url, UA, 2)).text();
-  const txt = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const txt = (h) => decodeEnt(String(h || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
   const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => {
     const href = (m[1].match(/href=["']([^"']*getItem[^"']*)["']/i) || [])[1];
     if (!href) return null;
@@ -136,13 +143,14 @@ async function nedrugAddrs(name, seq, known) {
 // (2026-11-30 확인: API 4,155곳 중 10곳이 의약품안전나라에 없음, 반대 경우 0곳). 사이트 목록을 기준으로 삼는다.
 async function nedrugList() {
   const UA = { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36' } };
-  const txt = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const txt = (h) => decodeEnt(String(h || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
   const page = async (p) => (await fetchOk(`${NEDRUG}/pbp/CCBBA01/getList?searchYn=true&page=${p}&limit=100&cobCode=V&sort=&sortOrder=`, UA, 3)).text();
   const rows = (h) => [...h.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => {
     const href = (m[1].match(/href=["']([^"']*getItem[^"']*)["']/i) || [])[1];
     if (!href) return null;
     const tds = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((x) => txt(x[1]));
-    return { seq: (href.match(/entpSeq=(\d+)/) || [])[1] || '', href: href.replace(/&amp;/g, '&'), n: tds[1] || '', ind: tds[2] || '', p: d8(tds[3]), a: tds[4] || '' };
+    const ns = splitStatus(tds[1]);
+    return { seq: (href.match(/entpSeq=(\d+)/) || [])[1] || '', href: href.replace(/&amp;/g, '&'), n: ns.n, st: ns.st, ind: tds[2] || '', p: d8(tds[3]), a: tds[4] || '' };
   }).filter((r) => r && r.seq);
   const first = await page(1);
   const total = Number(((txt(first).match(/총\s*([\d,]+)\s*건/) || [])[1] || '').replace(/,/g, '')) || 0;
@@ -187,6 +195,12 @@ export async function main() {
   const prev = readJson('makers-ledger.json');
   const base = !prev || !prev.firms;                     // 첫 실행 — 비교 대상이 없어 '이번 조회 추가'를 세지 않는다
   const firms = base ? {} : prev.firms;
+  // 지난 갱신에 상태 꼬리표·HTML 엔티티가 상호에 섞여 들어간 것을 걷어 내고, 그 때문에 생긴 가짜 상호 변경 기록을 지운다
+  Object.values(firms).forEach((r) => {
+    const c = splitStatus(decodeEnt(r.n)); r.n = c.n; if (c.st && !r.st) r.st = c.st;
+    if (r.on) { r.on = splitStatus(decodeEnt(r.on)).n; if (nk(r.on) === nk(r.n)) { delete r.on; delete r.rn; } }
+    if (r.to) r.to = splitStatus(decodeEnt(r.to)).n;
+  });
   const idOf = (x) => String(x.ENTP_SEQ || '') || `${String(x.BIZRNO || '').replace(/\D/g, '')}|${nk(x.ENTP_NAME)}`;
   const cur = new Set();
   const added = [], renamed = [], nedGone = [];
@@ -215,6 +229,8 @@ export async function main() {
   // 반대로 의약품안전나라엔 있는데 공개 API엔 아직 없는 업체(사이트가 더 빨리 반영) — 사이트 정보로 넣는다
   const nedOnly = [];
   if (ned) ned.map.forEach((r, id) => { if (cur.has(id)) return; nedOnly.push(id); take(id, { n: r.n, a: r.a, p: r.p, src: 'ned' }); if (!firms[id].bz) firms[id].bz = ''; });
+  // 영업 상태(휴업 등) — 의약품안전나라 목록의 상호 꼬리표에서. 상태가 풀리면 지운다
+  if (ned) ned.map.forEach((r, id) => { if (!firms[id]) return; if (r.st) { if (firms[id].st !== r.st) firms[id].stAt = today; firms[id].st = r.st; } else { delete firms[id].st; delete firms[id].stAt; } });
   const removed = [...Object.keys(firms).filter((id) => !cur.has(id) && !firms[id].g), ...nedGone.filter((id) => !cur.has(id))];
   removed.forEach((id) => { if (!firms[id].g) { firms[id].g = today; firms[id].gw = 'api'; } });
   // 같은 사업자번호가 빠지고 새로 들어왔으면 '빠짐+추가'가 아니라 상호·기록 변경이다
@@ -283,7 +299,7 @@ export async function main() {
     const other = (byBz.get(r.bz) || []).filter((o) => o.seq !== id);
     const nps = npsBy.get(`${r.bz.slice(0, 6)}|${nk(r.n)}`);
     return {
-      id, n: r.n, a: r.a, ad: r.ad || null, ads: r.ads || null, p: iso8(r.p), f: r.f,
+      id, n: r.n, a: r.a, ad: r.ad || null, ads: r.ads || null, p: iso8(r.p), f: r.f, st: r.st || undefined,
       add: addedReal.includes(id) || undefined,
       on: r.rn === today ? r.on : undefined,
       // 같은 사업자번호의 더 이른 책임판매업 기록 → 브랜드사가 제조로 진입 / 더 이른 제조 기록 → 기존 제조사의 새 제조소
