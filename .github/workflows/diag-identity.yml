@@ -42,7 +42,8 @@ jobs:
               if (!rep && res.candidates) { const c = res.candidates.find((y) => y.licSucc) || res.candidates.find((y) => y.mfds && !y.noLicense) || res.candidates[0]; picked = `${c.corpNm}/${c.bzno || ''}`; rep = await (c.mfds ? finishLiveMfds(x, c) : finishLive(x, { ...c, _lookup: c._lookup })); }
               const v = (k) => ((rep.basic || []).find((y) => y.key === k) || {}).value;
               const L = rep.meta.lookup || {};
-              return { picked, name: rep.meta.vendor_name, anchor: L.bzno || null, bz: v('사업자등록번호'), crno: v('법인등록번호'), st: v('사업자 상태'), ceo: v('대표자'), hq: v('본점주소'), why: L.why || '', risk: (rep.risk_flags || []).map((f) => f.type).join(',') };
+              const cv = (k) => ((rep.capacity || []).find((y) => y.key === k) || {}).value; const ss = (k) => { const x = (rep.meta.src_status || []).find((y) => y.key === k); return x ? `${x.ok ? 'ok' : 'x'}:${String(x.detail || '').slice(0, 60)}` : '-'; };
+              return { maker: ss('maker'), rpt: ss('rpt'), rptN: cv('기능성 보고품목 수'), forms: cv('신고 제형 분포'), funcs: cv('취급 기능성 종류'), picked, name: rep.meta.vendor_name, anchor: L.bzno || null, bz: v('사업자등록번호'), crno: v('법인등록번호'), st: v('사업자 상태'), ceo: v('대표자'), hq: v('본점주소'), why: L.why || '', risk: (rep.risk_flags || []).map((f) => f.type).join(',') };
             }, q);
             const okBz = r.anchor && r.bz ? (String(r.anchor).replace(/\D/g, '') === String(r.bz).replace(/\D/g, '') ? '일치' : '불일치!!') : '-';
             n(`[${q}] ${JSON.stringify(r)} :: 근거번호 vs 리포트번호 ${okBz}`);
