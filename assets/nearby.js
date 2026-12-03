@@ -225,10 +225,12 @@ function nbMfdsAll() {
     // 제조업만 — 같은 API에 책임판매업·맞춤형판매업이 섞여 온다(INDUTY로 가린다)
     const take = (d) => listOf(d, ['body.items', 'response.body.items.item', 'items']).map(nbUnwrap)
       .filter((r) => !r || r.INDUTY == null || (/제조/.test(String(r.INDUTY)) && !/판매/.test(String(r.INDUTY))));
-    const first = await proxyOnlyGet('maker', { numOfRows: String(NB.MFDS_PAGE), pageNo: '1' });
-    const raw = take(first);
-    const total = nbTotalCount(first);
-    const pages = total ? Math.min(NB.MFDS_MAX_PAGES, Math.ceil(total / NB.MFDS_PAGE)) : 1;
+    // 공개 API가 막혀도(키 미승인 403·점검) 주간 집계 명단만으로 지도는 그린다 — 명단이 전체 제조업체를 담고 있다
+    let first = null, apiErr = null;
+    try { first = await proxyOnlyGet('maker', { numOfRows: String(NB.MFDS_PAGE), pageNo: '1' }); } catch (e) { apiErr = e; }
+    const raw = first ? take(first) : [];
+    const total = first ? nbTotalCount(first) : null;
+    const pages = !first ? 0 : total ? Math.min(NB.MFDS_MAX_PAGES, Math.ceil(total / NB.MFDS_PAGE)) : 1;
     const rest = []; for (let p = 2; p <= pages; p++) rest.push(p);
     let failed = 0;
     const got = await mapLimit(rest, 2, async (p) => {
@@ -240,6 +242,7 @@ function nbMfdsAll() {
     // 4,319곳 중 1,263곳(29%)만 들어온다. 실제로 남원 한미화장품(전체 26,160번째)이 빠져 있었다.
     // 그래서 주간 집계가 만들어 둔 전체 명단(data/growth/makers-ledger.json)을 함께 읽어 합친다.
     const led = await nbLedger();
+    if (!first && !(led && led.length)) throw apiErr || new Error('명단 없음');
     const seen = new Set(); const list = [];
     const push = (x) => {
       if (!x.nm || !x.key) return;
@@ -274,7 +277,7 @@ function nbMfdsAll() {
       list.length = 0; list.push(...out);
     }
     const full = (!failed && (total != null ? raw.length >= total * 0.98 : raw.length < NB.MFDS_PAGE)) || !!(led && led.length);
-    _nbMfds = { list, total, full, failed, ledger: led ? led.length : 0, added };
+    _nbMfds = { list, total, full, failed, ledger: led ? led.length : 0, added, apiErr: apiErr ? String(apiErr.message || apiErr) : null };
     return _nbMfds;
   })().finally(() => { _nbMfdsP = null; });
   return _nbMfdsP;
@@ -673,7 +676,8 @@ function nbStatusLine(st) {
   const bits = [];
   if (st.center && !st.center.exact) bits.push('<b class="nb-warn">기준 주소가 번지까지 확인되지 않아 거리가 부정확할 수 있습니다 — 주소 수정을 권합니다</b>');
   if (st.mfds) bits.push(`식약처 화장품 제조업 명단 ${st.mfds.list.length.toLocaleString()}곳 중 기점 주변 시·도 ${st.items.length.toLocaleString()}곳 대조`
-    + (st.mfds.full ? '' : ' (명단 일부만 받음)'));
+    + (st.mfds.full ? '' : ' (명단 일부만 받음)')
+    + (st.mfds.apiErr ? ' · 식약처 공개 API 응답 없음 — 주간 명단(의약품안전나라 대조)으로 표시' : ''));
   const c = (g) => st.items.filter((v) => v.geo === g).length;
   if (st.items.length) bits.push(`위치: 번지 확인 ${c('exact')} · 이름으로 찾음 ${c('name')} · 번지 불일치 ${c('region') + c('mismatch')} · 반경 밖 시·군 ${c('far')} · 확인 전 ${c('pending')}`);
   if (st.gmpErr) bits.push('CGMP 명단 조회 실패');
