@@ -1,0 +1,43 @@
+name: Build functional-cosmetics report index (weekly)
+
+# 기능성화장품 보고품목 전체를 받아 사업자번호별로 묶는다(data/rpt). 새 API는 업체명 필터가 없어 리포트가 이 색인을 읽는다.
+# 매주 화요일 아침(한국 시간 05:23). 키는 Secret에만 있다.
+on:
+  schedule:
+    - cron: '23 20 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: growth
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build
+        env:
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+        run: node scripts/build-rpt.mjs
+      - name: Commit
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain data/rpt)" ]; then
+            git add -A data/rpt
+            git commit -m "rpt: 기능성화장품 보고품목 색인 갱신 ($(date -u +%F))"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "변경 없음 — 커밋 생략"
+          fi
