@@ -97,7 +97,7 @@ function parseCsvLine(l) {
 // ── ② 식약처 제조업 명단 ──
 async function mfdsRegister() {
   if (!KEY) { log('키 없음 — 식약처 명단 생략'); return []; }
-  const BASE = 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService01/getCsmtcsMfcrtrInfoList01';
+  const BASE = 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService02/getCsmtcsMfcrtrInfoList02';
   const page = async (n) => {
     const q = new URLSearchParams({ serviceKey: KEY, type: 'json', pageNo: String(n), numOfRows: '500' });
     const j = await (await fetchOk(`${BASE}?${q}`)).json();

@@ -2230,7 +2230,7 @@ function pickByKey(rec, re) {
   }
   return null;
 }
-// 식약처 화장품제조업(CsmtcsMfcrtrInfoService01) — 제조소(공장) 한 곳당 한 건, 전체 약 3.3만 건.
+// 식약처 화장품제조업(CsmtcsMfcrtrInfoService02 — 2026-12 01 폐기, 02로 이전) — 제조소(공장) 한 곳당 한 건, 전체 약 3.3만 건.
 // 실제 응답을 진단 워크플로우(diag-mfds)로 확인했다(2026-10):
 //   항목 = INDUTY · ENTP_SEQ · ENTP_NAME · ENTP_PERMIT_DATE · FACTORY_ADDR · BIZRNO
 //   FACTORY_ADDR는 '경기도 평택시'처럼 시·군·구까지만 준다 — 도로명·번지는 공개 API에 없다.

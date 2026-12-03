@@ -44,7 +44,7 @@ async function getJson(url, init = {}, tries = 3) {
 // 식약처 화장품 제조업 명단(상호 대조용)
 async function makers() {
   if (!KEY) return [];
-  const BASE = 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService01/getCsmtcsMfcrtrInfoList01';
+  const BASE = 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService02/getCsmtcsMfcrtrInfoList02';
   const page = async (n) => {
     const j = JSON.parse(await getJson(`${BASE}?${new URLSearchParams({ serviceKey: KEY, type: 'json', pageNo: String(n), numOfRows: '500' })}`));
     const b = j.body || (j.response && j.response.body) || {};

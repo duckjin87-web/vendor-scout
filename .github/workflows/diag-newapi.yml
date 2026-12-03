@@ -24,14 +24,14 @@ jobs:
           const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 2500));
           const K = process.env.KEY;
           const get = async (u) => { try { const r = await fetch(u, { signal: AbortSignal.timeout(30000) }); return { s: r.status, t: await r.text() }; } catch (e) { return { s: 0, t: e.message }; } };
-          const show = (label, r) => { let info = ''; try { const j = JSON.parse(r.t); const b = j.body || (j.response && j.response.body) || {}; let it = b.items; if (it && it.item) it = it.item; it = Array.isArray(it) ? it : it ? [it] : []; info = `총 ${b.totalCount} · 받은 ${it.length} · ${it.slice(0, 2).map((x) => JSON.stringify(x)).join(' ‖ ')}`; } catch { info = r.t.replace(/\s+/g, ' ').slice(0, 300); } n(`${label} HTTP ${r.s} :: ${info}`); };
+          const show = (label, r) => { let info = ''; try { const j = JSON.parse(r.t); const b = j.body || (j.response && j.response.body) || {}; let it = b.items; if (it && it.item) it = it.item; it = Array.isArray(it) ? it : it ? [it] : []; info = `총 ${b.totalCount} · 받은 ${it.length} · ${it.slice(0, 2).map((x) => `${x.ENTP_NAME}/${x.ITEM_NAME}/${x.BIZRNO}`).join(' ‖ ')}`; } catch { info = r.t.replace(/\s+/g, ' ').slice(0, 300); } n(`${label} HTTP ${r.s} :: ${info}`); };
           const M2 = 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService02/getCsmtcsMfcrtrInfoList02';
-          for (const q of [{}, { entp_name: '한국콜마' }, { ENTP_NAME: '한국콜마' }, { bssh_nm: '한국콜마' }]) {
+          for (const q of []) {
             show(`제조업02 ${JSON.stringify(q)}`, await get(`${M2}?${new URLSearchParams({ serviceKey: K, type: 'json', pageNo: '1', numOfRows: '3', ...q })}`));
           }
-          show('제조업02 500건 쪽', await get(`${M2}?${new URLSearchParams({ serviceKey: K, type: 'json', pageNo: '2', numOfRows: '500' })}`).then((r) => ({ s: r.s, t: r.t.slice(0, 1200) })));
+          if (0) show('제조업02 500건 쪽', await get(`${M2}?${new URLSearchParams({ serviceKey: K, type: 'json', pageNo: '2', numOfRows: '500' })}`).then((r) => ({ s: r.s, t: r.t.slice(0, 1200) })));
           const R1 = 'https://apis.data.go.kr/1471000/FtnltCosmRptPrdlstInfoService01';
-          for (const op of ['getRptPrdlstInq01', 'getRptEntpInq01']) for (const q of [{}, { entp_name: '한국콜마' }]) {
+          for (const op of ['getRptPrdlstInq01']) for (const q of [{ ENTP_NAME: '한국콜마' }, { entpName: '한국콜마' }, { entp_seq: '20120917' }, { ENTP_SEQ: '20120917' }, { bizrno: '3078138444' }, { BIZRNO: '3078138444' }, { item_name: '선크림' }, { ITEM_NAME: '선크림' }]) {
             show(`보고품목 ${op} ${JSON.stringify(q)}`, await get(`${R1}/${op}?${new URLSearchParams({ serviceKey: K, type: 'json', pageNo: '1', numOfRows: '3', ...q })}`));
           }
           JS

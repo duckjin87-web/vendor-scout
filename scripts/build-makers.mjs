@@ -1,6 +1,6 @@
 // scripts/build-makers.mjs — 화장품 제조업 명단 누적 관리(매주 + 조회 요청 때)
 //
-// 식약처 화장품 제조업 공개 API(CsmtcsMfcrtrInfoService01)의 명단을 받아, 지난번까지 쌓아 둔 누적 명단과 비교한다.
+// 식약처 화장품 제조업 공개 API(CsmtcsMfcrtrInfoService02 · 2026-12에 01에서 바뀜)의 명단을 받아, 지난번까지 쌓아 둔 누적 명단과 비교한다.
 //   data/growth/makers-ledger.json — 누적 명단(업체별 처음 본 날·마지막으로 본 날·빠진 날) + 실행 기록
 //   data/growth/makers.json        — 대시보드용 요약(신규·빠진 업체, 월별 신규 허가)
 // 명단에는 폐업·상태 칸이 없다(2026-10 확인: INDUTY·ENTP_SEQ·ENTP_NAME·ENTP_PERMIT_DATE·FACTORY_ADDR·BIZRNO뿐).
@@ -49,7 +49,7 @@ async function fetchOk(url, init = {}, tries = 3) {
 
 // 식약처 명단 전체(제조·책임판매·맞춤형) — 책임판매 기록은 '기존 책임판매업자가 제조에 진입' 표시에 쓴다
 async function register() {
-  const BASE = 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService01/getCsmtcsMfcrtrInfoList01';
+  const BASE = 'https://apis.data.go.kr/1471000/CsmtcsMfcrtrInfoService02/getCsmtcsMfcrtrInfoList02';
   const page = async (n) => {
     const q = new URLSearchParams({ serviceKey: KEY, type: 'json', pageNo: String(n), numOfRows: '500' });
     const j = await (await fetchOk(`${BASE}?${q}`)).json();
