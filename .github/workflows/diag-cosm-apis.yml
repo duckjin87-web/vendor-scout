@@ -22,14 +22,14 @@ jobs:
           KW: ${{ inputs.keyword }}
         run: |
           cat > d.mjs <<'JS'
-          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 1500));
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3500));
           const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36' };
           const get = async (u, t = 25000) => { try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(t) }); return { s: r.status, t: await r.text() }; } catch (e) { return { s: 0, t: e.message }; } };
           const pages = [];
           for (let p = 1; p <= 3; p++) {
             const r = await get(`https://www.data.go.kr/tcs/dss/selectDataSetList.do?dType=API&keyword=${encodeURIComponent(process.env.KW)}&currentPage=${p}&perPage=40`);
             const items = [...r.t.matchAll(/href="(\/data\/(\d+)\/openapi\.do)"[\s\S]{0,400}?<span class="title">([\s\S]*?)<\/span>/g)].map((m) => ({ href: m[1], id: m[2], title: m[3].replace(/<[^>]+>|\s+/g, ' ').trim() }));
-            if (!items.length) { n(`목록 ${p}쪽 비어 있음 HTTP ${r.s} 길이 ${r.t.length} ${r.t.slice(0, 200)}`); break; }
+            if (!items.length) { const at = r.t.indexOf('openapi.do'); const at2 = r.t.indexOf('/data/1'); n(`목록 ${p}쪽 비어 있음 HTTP ${r.s} 길이 ${r.t.length} :: openapi.do@${at} ${r.t.slice(Math.max(0, at - 600), at + 300).replace(/\s+/g, ' ')} :: /data/@${at2} ${r.t.slice(Math.max(0, at2 - 300), at2 + 600).replace(/\s+/g, ' ')}`); break; }
             items.forEach((x) => { if (!pages.some((y) => y.id === x.id)) pages.push(x); });
           }
           n(`검색 '${process.env.KW}' API ${pages.length}건 :: ${pages.map((p) => `${p.id} ${p.title}`).join(' ‖ ')}`);
