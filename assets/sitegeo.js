@@ -181,17 +181,18 @@ function sgYard(g) {
 const _sgMineMemo = new WeakMap();
 function sgMineModel(S, B) {
   if (!S || !(S.bldgs || []).length) return null;
-  const key = `${B ? B.arch : ''}|${B && B.bldgs ? B.bldgs.length : ''}`;
+  // 대장 동 — 이 필지 동만(여러 필지를 합친 대장이면 지번으로 거른다. 지번이 없는 동은 남긴다)
+  const tail = String((S.parcel && S.parcel.addr) || '').trim().split(/\s+/).slice(-2).join(' ');
+  const multi = B && B.parts && B.parts.length > 1;
+  const reg = B && !B.unit && Array.isArray(B.bldgs) ? B.bldgs.filter((b) => !multi || !b.lot || (tail && String(b.lot).replace(/\s+/g, ' ').endsWith(tail))) : [];
+  // 기억해 둔 모형은 대장 동 구성이 같을 때만 다시 쓴다(대장이 늦게 오거나 바뀌면 새로 만든다)
+  const key = `${reg.map((b) => `${b.dong || b.name}:${b.arch}:${b.floors}`).join('|')}`;
   const hit = _sgMineMemo.get(S); if (hit && hit.key === key) return hit.g;
   const open = (ring) => (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring);
   const ring = S.parcel && S.parcel.ring;
   const o = sgCentroid(ring || S.bldgs.flatMap((b) => b.ring)), toM = sgM(o);
   const g = { o, parcel: ring ? open(ring).map(toM) : null, bldgs: S.bldgs.map((b) => ({ pts: open(b.ring).map(toM), floors: b.floors || null })) };
   g.mapN = g.bldgs.length;
-  // 대장 동 — 이 필지 동만(여러 필지를 합친 대장이면 지번으로 거른다)
-  const tail = String((S.parcel && S.parcel.addr) || '').trim().split(/\s+/).slice(-2).join(' ');
-  const multi = B && B.parts && B.parts.length > 1;
-  const reg = B && !B.unit && Array.isArray(B.bldgs) ? B.bldgs.filter((b) => !multi || (tail && String(b.lot || '').replace(/\s+/g, ' ').endsWith(tail))) : [];
   const est = g.parcel && reg.length ? sgFillFromRegister(g, { bldgs: reg }) : [];
   // 짝지은 동은 대장 층수로(지도 층수는 비거나 오래된 경우가 많다)
   g.bldgs.forEach((b) => { const f = b.regOf ? b.regOf.floors : g.mainOf ? g.mainOf.floors : null; if (f) { if (b.floors && f !== b.floors) b.mapFloors = b.floors; b.floors = f; } });
