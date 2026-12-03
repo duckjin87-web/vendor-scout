@@ -30,8 +30,11 @@ jobs:
             show(`제조업02 ${JSON.stringify(q)}`, await get(`${M2}?${new URLSearchParams({ serviceKey: K, type: 'json', pageNo: '1', numOfRows: '3', ...q })}`));
           }
           if (0) show('제조업02 500건 쪽', await get(`${M2}?${new URLSearchParams({ serviceKey: K, type: 'json', pageNo: '2', numOfRows: '500' })}`).then((r) => ({ s: r.s, t: r.t.slice(0, 1200) })));
+          { const r = await get('https://www.data.go.kr/data/15095680/openapi.do'); const t = r.t; const sw = t.match(/swaggerJson\s*=\s*'([\s\S]*?)';/) || t.match(/var\s+swaggerJson\s*=\s*(\{[\s\S]*?\});/);
+            if (sw) { try { const j = JSON.parse(sw[1].replace(/\\'/g, "'")); Object.entries(j.paths || {}).forEach(([pth, v]) => { const g = v.get || {}; n(`스웨거 ${pth} :: ${(g.parameters || []).map((p) => `${p.name}(${p.description || ''})`).join(', ')}`); }); } catch (e) { n('스웨거 파싱 실패 ' + e.message + ' ' + sw[1].slice(0, 300)); } }
+            else { const at = t.indexOf('entp'); n(`스웨거 없음 · entp@${at} ${t.slice(Math.max(0, at - 800), at + 1500).replace(/\s+/g, ' ')}`); } }
           const R1 = 'https://apis.data.go.kr/1471000/FtnltCosmRptPrdlstInfoService01';
-          for (const op of ['getRptPrdlstInq01']) for (const q of [{ ENTP_NAME: '한국콜마' }, { entpName: '한국콜마' }, { entp_seq: '20120917' }, { ENTP_SEQ: '20120917' }, { bizrno: '3078138444' }, { BIZRNO: '3078138444' }, { item_name: '선크림' }, { ITEM_NAME: '선크림' }]) {
+          for (const op of ['getRptPrdlstInq01']) for (const q of [{ entp_name: '한국콜마(주)' }, { entp_name: '정산생명공학(주)' }]) {
             show(`보고품목 ${op} ${JSON.stringify(q)}`, await get(`${R1}/${op}?${new URLSearchParams({ serviceKey: K, type: 'json', pageNo: '1', numOfRows: '3', ...q })}`));
           }
           JS
