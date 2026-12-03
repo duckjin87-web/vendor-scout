@@ -328,11 +328,11 @@ function printBriefA(report) {
           + `<td class="r">${b.floors || '—'}${b.under ? `/B${b.under}` : ''}</td><td class="r">${N(b.arch, 1)}</td><td class="r">${N(b.tot, 1)}</td><td class="r">${PY(b.tot)}</td><td class="r">${ymd(b.apr) || '—'}</td></tr>`).join('')
         + `</tbody></table>${bldgs.length > 8 ? `<p class="pb-note">면적 큰 순 8개 동 · 전체 ${bldgs.length}개 동</p>` : ''}`;
     }
-    const T = typeof truckAccess === 'function' ? truckAccess(Bd.plat, Bd.arch, collective) : null;
+    const T = typeof truckEval === 'function' ? truckEval(report, Bd, collective) : typeof truckAccess === 'function' ? truckAccess(Bd.plat, Bd.arch, collective) : null;
     const ST = { ok: '여유', tight: '빠듯', hard: '어려움' };
     truck = !T ? '<p class="pb-note">대지면적이 없어 입차를 가늠하지 못했습니다.</p>'
       : T.collective ? '<p class="pb-note">집합건물(오피스형) 입주 — 공용 하역장·화물 엘리베이터 사용 여부를 확인하세요.</p>'
-        : `<p class="pb-lead"><b>${T.max ? `${E(T.max)}까지 입차 예상` : '마당 안 정차 어려움 — 도로변 하역 예상'}</b> · 마당 약 ${N(T.yard)}㎡(대지 − 건축면적)</p>`
+        : `<p class="pb-lead"><b>${T.max ? `${E(T.max)}까지 입차 예상` : '마당 안 정차 어려움 — 도로변 하역 예상'}</b> · ${T.geo ? `마당 약 ${N(T.yard)}㎡ 중 폭 6m 이상 트인 땅 약 ${N(T.usable)}㎡(필지 − 건물 도형${T.E && T.E.turn ? ` · 회차 원 반경 ${T.E.turn.r}m` : ''})` : `마당 약 ${N(T.yard)}㎡(대지 − 건축면적)`}</p>`
           + `<table class="pb-tbl"><thead><tr><th>차종</th><th>길이</th><th>적재</th><th>판정</th></tr></thead><tbody>${T.rows.map((r) => `<tr><td>${E(r.name)}</td><td>${E(r.len)}</td><td>${E(r.plt)}</td><td class="st-${r.st}">${ST[r.st]}</td></tr>`).join('')}</tbody></table>`
           + '<p class="pb-note">마당 넓이로만 가늠한 값 — 진입 도로 폭·정문 높이·경사는 현장 확인.</p>';
   }

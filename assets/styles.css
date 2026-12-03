@@ -3230,3 +3230,7 @@ details.s3-cov ul { margin: 8px 0 0; padding: 10px 12px 10px 26px; background: v
   .pbrief .pb-foot span:last-child { white-space: nowrap; }
   .pbrief .pb-foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; gap: 6mm; font-size: 7.2pt !important; color: #5c6372; border-top: .2mm solid #e2e4e9; padding-top: 1.2mm; }
 }
+.s3-sw.y { background: rgba(245, 158, 11, 0.75); }
+.s3-sw.n { background: repeating-linear-gradient(45deg, rgba(120, 126, 136, 0.55) 0 2px, transparent 2px 4px); border: 1px solid rgba(120, 126, 136, 0.6); }
+.s3-miss { padding: 10px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--soft, rgba(127, 127, 127, 0.08)); font-size: 13px; line-height: 1.55; }
+.s3-miss button { margin-left: 6px; }

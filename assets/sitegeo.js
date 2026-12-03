@@ -5,7 +5,7 @@
 
 const SG_REF_KEY = 'vs_sg_ref1';
 const SG_TTL = 30 * 864e5;
-const _sgBusy = new Set();
+const _sgBusy = new Map();
 
 // 브이월드 점검(프록시가 503 '서비스 점검 중'으로 알린다)이면 표시해 둔다 — 좌표 변환 실패를 점검 탓으로 알리기 위해
 let _sgMaint = false;
@@ -73,15 +73,16 @@ async function sgSiteAt(pt) {
     } catch { /* 용도 없이 */ }
   }
   // 건물 — 필지 테두리 상자로 부르고 중심이 필지 안에 있는 것만(옆 필지 건물 제외)
-  let bldgs = [];
+  let bldgs = [], bldErr = null;
   try {
     const ring = parcel && parcel.ring;
     const box = ring ? `BOX(${Math.min(...ring.map((p) => p[0]))},${Math.min(...ring.map((p) => p[1]))},${Math.max(...ring.map((p) => p[0]))},${Math.max(...ring.map((p) => p[1]))})` : P;
     const bj = await sgVw({ op: 'data', data: 'LT_C_SPBD', geomFilter: box, size: '100', geometry: 'true', attribute: 'true', crs: 'EPSG:4326' });
     bldgs = sgFeats(bj).map((f) => ({ name: (f.properties.buld_nm || '').trim(), floors: Number(f.properties.gro_flo_co) || null, ring: sgRing(f.geometry) }))
       .filter((b) => b.ring && (!ring || sgInside(sgCentroid(b.ring), ring)));
-  } catch { /* 건물 없이 */ }
-  return { pt: { lng: sgR6(pt.lng), lat: sgR6(pt.lat) }, parcel, uses, bldgs };
+  } catch (e) { bldErr = (e && e.message ? e.message : '건물 윤곽 조회 실패').slice(0, 80); }
+  // 건물 조회가 실패했으면 표시해 둔다 — 예전엔 빈 목록으로 저장돼 다시 받지 않았고, 3D 비교가 소리 없이 사라졌다
+  return { pt: { lng: sgR6(pt.lng), lat: sgR6(pt.lat) }, parcel, uses, bldgs, ...(bldErr ? { bldErr } : {}) };
 }
 
 // ── 판정 ──
@@ -120,47 +121,97 @@ function sgRoadMax(road) {
     : w >= 8 ? { idx: 4, text: '11톤까지 무난 · 18톤은 회전 반경 확인 · 컨테이너는 곤란' } : { idx: 3, strict: true, text: '도로가 좁습니다(8m 미만) — 5톤 이하 위주, 11톤 이상 곤란' };
 }
 
-// 마당 회차 — 필지 안 빈 땅(건물 제외)에 들어가는 가장 큰 원. 격자로 빈 칸을 만들고 거리 변환으로 찾는다
-function sgTurnCircle(site) {
-  const ring = site && site.parcel && site.parcel.ring;
-  if (!ring) return null;
-  const o = sgCentroid(ring), toM = sgM(o);
-  const P = ring.map(toM), Bs = (site.bldgs || []).map((b) => b.ring.map(toM));
+// 마당 — 필지에서 건물(지도 윤곽 + 지도에 없는 대장 동의 추정 상자)을 뺀 빈 땅을 격자로 나눠 잰다.
+// 대지 − 건평 계산은 건물 사이 좁은 틈·담장 옆 띠까지 마당으로 쳐서 실제보다 넓게 나온다(피엘코스메틱 고잔동 642-14:
+// 대지 − 건평 1,035㎡인데 실제 마당은 협소). 그래서 폭 SG_LANE_W(6m) 미만인 띠는 '차가 쓸 수 없는 땅'으로 따로 뺀다.
+// g: 미터 모형 { parcel:[[x,y]..], bldgs:[{pts}] } — sgMineModel 결과
+const SG_LANE_W = 6;
+const _sgYardMemo = new WeakMap();
+function sgYard(g) {
+  if (!g || !g.parcel || g.parcel.length < 3) return null;
+  if (_sgYardMemo.has(g)) return _sgYardMemo.get(g);
+  const P = g.parcel, Bs = g.bldgs.map((b) => b.pts);
   const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), W = Math.max(...xs) - x0, H = Math.max(...ys) - y0;
   const cell = Math.max(0.5, Math.max(W, H) / 220);
-  const nx = Math.ceil(W / cell) + 2, ny = Math.ceil(H / cell) + 2;
-  const inPoly = (pt, poly) => sgInside(pt, poly);
-  const d = new Float32Array(nx * ny);
+  const nx = Math.ceil(W / cell) + 1, ny = Math.ceil(H / cell) + 1, N = nx * ny;
+  const free = new Uint8Array(N);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const pt = [x0 + (i - 0.5) * cell, y0 + (j - 0.5) * cell];
-    d[j * nx + i] = inPoly(pt, P) && !Bs.some((b) => inPoly(pt, b)) ? 1e9 : 0;
+    const pt = [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell];
+    free[j * nx + i] = sgInside(pt, P) && !Bs.some((b) => sgInside(pt, b)) ? 1 : 0;
   }
-  // 두 번 훑는 챔퍼 거리(3-4) — 셀 단위
-  const at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny ? 0 : d[j * nx + i]);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const k = j * nx + i; if (!d[k]) continue;
-    d[k] = Math.min(d[k], at(i - 1, j) + 3, at(i, j - 1) + 3, at(i - 1, j - 1) + 4, at(i + 1, j - 1) + 4);
+  // 두 번 훑는 챔퍼 거리(3-4, 셀 단위 × 3) — seed 칸에서의 거리
+  const cham = (seed) => {
+    const d = new Float32Array(N);
+    for (let k = 0; k < N; k++) d[k] = seed(k) ? 0 : 1e9;
+    const at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny ? 0 : d[j * nx + i]);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (d[k]) d[k] = Math.min(d[k], at(i - 1, j) + 3, at(i, j - 1) + 3, at(i - 1, j - 1) + 4, at(i + 1, j - 1) + 4); }
+    for (let j = ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) { const k = j * nx + i; if (d[k]) d[k] = Math.min(d[k], at(i + 1, j) + 3, at(i, j + 1) + 3, at(i + 1, j + 1) + 4, at(i - 1, j + 1) + 4); }
+    return d;
+  };
+  const dObs = cham((k) => !free[k]);           // 빈 칸 → 가장 가까운 건물·경계
+  let best = 0, bk = 0;
+  for (let k = 0; k < N; k++) if (dObs[k] > best) { best = dObs[k]; bk = k; }
+  // 폭 6m 원이 들어가는 칸(중심) → 그 원들이 덮는 칸 = 차가 쓸 수 있는 마당(형태학적 열림)
+  const rc = (SG_LANE_W / 2 / cell) * 3;
+  const dC = cham((k) => free[k] && dObs[k] >= rc);
+  const use = new Uint8Array(N);
+  let nFree = 0, nUse = 0;
+  for (let k = 0; k < N; k++) if (free[k]) { nFree++; if (dC[k] <= rc) { use[k] = 1; nUse++; } }
+  // 그리기용 — 한 줄씩 이어진 칸을 직사각형 하나로 묶는다 [x0, x1, y0, y1, 1=쓸 수 있음 / 0=좁은 띠]
+  const runs = [];
+  for (let j = 0; j < ny; j++) {
+    let i = 0;
+    while (i < nx) {
+      const k = j * nx + i;
+      if (!free[k]) { i++; continue; }
+      const u = use[k]; let e = i;
+      while (e + 1 < nx && free[j * nx + e + 1] && use[j * nx + e + 1] === u) e++;
+      runs.push([x0 + i * cell, x0 + (e + 1) * cell, y0 + j * cell, y0 + (j + 1) * cell, u]);
+      i = e + 1;
+    }
   }
-  let best = 0, bi = 0, bj = 0;
-  for (let j = ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) {
-    const k = j * nx + i; if (!d[k]) continue;
-    d[k] = Math.min(d[k], at(i + 1, j) + 3, at(i, j + 1) + 3, at(i + 1, j + 1) + 4, at(i - 1, j + 1) + 4);
-    if (d[k] > best) { best = d[k]; bi = i; bj = j; }
-  }
-  const r = (best / 3) * cell;
-  return { r: Math.round(r * 10) / 10, c: [x0 + (bi - 0.5) * cell, y0 + (bj - 0.5) * cell], o };
+  const out = { cell, free: nFree * cell * cell, usable: nUse * cell * cell, parcel: sgArea(P), runs,
+    turn: { r: Math.round((best / 3) * cell * 10) / 10, c: [x0 + ((bk % nx) + 0.5) * cell, y0 + (Math.floor(bk / nx) + 0.5) * cell] } };
+  _sgYardMemo.set(g, out);
+  return out;
+}
+// 조회 업체 부지의 미터 모형 — 브이월드 윤곽에, 지도에 없는 대장 동(같은 필지)을 빈 땅에 추정 상자로 채운다.
+// 3D 그림과 마당 계산이 같은 모형을 쓴다(그림에 보이는 건물이 마당 계산에서도 빠진다).
+const _sgMineMemo = new WeakMap();
+function sgMineModel(S, B) {
+  if (!S || !(S.bldgs || []).length) return null;
+  const key = `${B ? B.arch : ''}|${B && B.bldgs ? B.bldgs.length : ''}`;
+  const hit = _sgMineMemo.get(S); if (hit && hit.key === key) return hit.g;
+  const open = (ring) => (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring);
+  const ring = S.parcel && S.parcel.ring;
+  const o = sgCentroid(ring || S.bldgs.flatMap((b) => b.ring)), toM = sgM(o);
+  const g = { o, parcel: ring ? open(ring).map(toM) : null, bldgs: S.bldgs.map((b) => ({ pts: open(b.ring).map(toM), floors: b.floors || null })) };
+  g.mapN = g.bldgs.length;
+  // 대장 동 — 이 필지 동만(여러 필지를 합친 대장이면 지번으로 거른다)
+  const tail = String((S.parcel && S.parcel.addr) || '').trim().split(/\s+/).slice(-2).join(' ');
+  const multi = B && B.parts && B.parts.length > 1;
+  const reg = B && !B.unit && Array.isArray(B.bldgs) ? B.bldgs.filter((b) => !multi || (tail && String(b.lot || '').replace(/\s+/g, ' ').endsWith(tail))) : [];
+  const est = g.parcel && reg.length ? sgFillFromRegister(g, { bldgs: reg }) : [];
+  // 짝지은 동은 대장 층수로(지도 층수는 비거나 오래된 경우가 많다)
+  g.bldgs.forEach((b) => { const f = b.regOf ? b.regOf.floors : g.mainOf ? g.mainOf.floors : null; if (f) { if (b.floors && f !== b.floors) b.mapFloors = b.floors; b.floors = f; } });
+  g.estN = est.length;
+  g.bldgs = g.bldgs.concat(est);
+  _sgMineMemo.set(S, { key, g });
+  return g;
 }
 // 차종별 회차에 필요한 원 반경(m) — 최소 회전반경에 차체 여유를 더한 경험치. TRUCKS 순서와 같다
 const SG_TURN_R = [5.5, 7, 7.5, 8.5, 10.5, 12, 13.5];
 
 // ── 불러오기 ──
 async function sgRefSite(ref) {
-  try { const c = JSON.parse(localStorage.getItem(SG_REF_KEY) || 'null'); if (c && Date.now() - c.at < SG_TTL && c.site) return c.site; } catch { /* 없음 */ }
+  // 필지와 건물 윤곽이 다 있는 것만 보관·사용한다 — 반쯤 실패한 기준 부지가 30일 동안 남아 3D 비교를 막지 않게
+  const good = (x) => x && x.parcel && x.parcel.ring && (x.bldgs || []).length && !x.bldErr;
+  try { const c = JSON.parse(localStorage.getItem(SG_REF_KEY) || 'null'); if (c && Date.now() - c.at < SG_TTL && good(c.site)) return c.site; } catch { /* 없음 */ }
   const pt = ref && ref.lat ? { lng: ref.lng, lat: ref.lat } : await sgGeocode((ref && ref.addr) || KOLMAR_ADDR);
   if (!pt) return null;
   const site = await sgSiteAt(pt);
-  try { localStorage.setItem(SG_REF_KEY, JSON.stringify({ at: Date.now(), site })); } catch { /* 저장 못 해도 동작 */ }
+  if (good(site)) { try { localStorage.setItem(SG_REF_KEY, JSON.stringify({ at: Date.now(), site })); } catch { /* 저장 못 해도 동작 */ } }
   return site;
 }
 // 주소 후보들을 좌표로 바꿔 제조소와의 거리를 잰다
@@ -182,16 +233,29 @@ const SG_TIER = (m) => (m == null ? { lv: 'unk', t: '좌표 없음' } : m <= 50 
 const sgFmtM = (m) => (m == null ? '—' : m < 1000 ? `${m}m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`);
 
 // 리포트를 그릴 때 부른다 — 이미 있으면 그대로, 없으면 받아서 meta.geo에 담고 다시 그린다
-function sgEnsure(report) {
+// 부분 실패(건물 윤곽·기준 부지를 못 받음)인지 — 3D 비교가 빠지는 원인이라 짧게 기다렸다 다시 받는다
+const sgGeoPartial = (G) => !!(G && !G.err && (!G.site || G.site.bldErr || !G.ref || G.ref.bldErr || !(G.ref.bldgs || []).length));
+const _sgDone = new Map();   // 같은 업체를 다시 조회하는 동안 받은 결과를 새 리포트에도 넘겨 준다
+function sgEnsure(report, opt) {
   const M = report && report.meta;
-  // 실패한 결과(점검·장애)는 10분이 지나면 다시 받는다 — 예전엔 실패가 리포트에 저장돼 복구 뒤에도 계속 오류로 남았다
-  if (M && M.geo && M.geo.err && Date.now() - (M.geo.at || 0) > 10 * 60 * 1000) delete M.geo;
-  if (!M || !M.live || M.geo || !getProxy()) return;
+  if (!M) return;
+  const force = opt && opt.force;
+  // 실패한 결과(점검·장애)는 10분, 부분 실패는 1분(최대 3번)이 지나면 다시 받는다 — 예전엔 실패가 리포트에 저장돼 복구 뒤에도 계속 빠졌다
+  if (M.geo && M.geo.err && (force || Date.now() - (M.geo.at || 0) > 10 * 60 * 1000)) delete M.geo;
+  if (M.geo && sgGeoPartial(M.geo) && (force || ((M.geoTry || 0) < 3 && Date.now() - (M.geo.at || 0) > 60 * 1000))) delete M.geo;
+  if (!M.live || M.geo || !getProxy()) return;
   const key = M.vendor_id || M.vendor_name;
-  if (_sgBusy.has(key)) return;
-  _sgBusy.add(key);
-  (async () => {
-    const addr = (M.bld && M.bld.queried) || M.visit_addr || '';
+  const addr = (M.bld && M.bld.queried) || M.visit_addr || '';
+  // 같은 업체·같은 주소를 방금 받았으면 그대로 쓴다(다시 검색해도 브이월드를 또 부르지 않는다)
+  const prev = _sgDone.get(key);
+  if (prev && prev.geo.addr === addr && Date.now() - prev.geo.at < 30 * 60 * 1000 && !prev.geo.err && !sgGeoPartial(prev.geo)) {
+    M.geo = JSON.parse(JSON.stringify(prev.geo)); sgPatchCross(report); return;
+  }
+  // 앞선 조회가 아직 진행 중이면 끝난 뒤 지금 리포트로 다시 그린다 — 예전엔 그냥 돌아가 버려,
+  // 느린 망(휴대폰)에서 다시 검색하면 새 리포트에 공간정보가 영영 붙지 않아 3D 비교가 사라졌다
+  if (_sgBusy.has(key)) { _sgBusy.get(key).then(() => { if (typeof currentReport !== 'undefined' && currentReport === report && !M.geo) render(report, { noScroll: true }); }); return; }
+  M.geoTry = (M.geoTry || 0) + 1;
+  const job = (async () => {
     let pt = await sgGeocode(addr).catch(() => null);
     if (!pt && M.visit_coord) pt = { lng: M.visit_coord.lng, lat: M.visit_coord.lat, src: '카카오' };
     if (!pt) { M.geo = { err: _sgMaint ? '브이월드 서비스 점검 중' : '공장 주소를 좌표로 바꾸지 못했습니다', at: Date.now() }; return; }
@@ -205,12 +269,26 @@ function sgEnsure(report) {
     M.geo = { err: e && e.message ? e.message.slice(0, 120) : '공간정보 조회 실패', at: Date.now() };
   }).finally(() => {
     _sgBusy.delete(key);
+    if (M.geo && !M.geo.err) _sgDone.set(key, { geo: M.geo });
     sgPatchCross(report);
     try { saveLastReport(report); } catch { /* 저장 못 해도 동작 */ }
     if (typeof currentReport !== 'undefined' && currentReport === report) render(report, { noScroll: true });
+    // 부분 실패면 1분 뒤 한 번 더(최대 3번)
+    if (sgGeoPartial(M.geo) && (M.geoTry || 0) < 3) setTimeout(() => { if (typeof currentReport !== 'undefined' && currentReport === report) render(report, { noScroll: true }); }, 61 * 1000);
   });
+  _sgBusy.set(key, job);
 }
-
+// 3D 비교를 못 그리는 이유 — 화면에 그대로 알린다(예전엔 카드가 육면체로만 바뀌어 사라진 것처럼 보였다)
+function sg3dWhy(report, B) {
+  const M = report.meta || {}, G = M.geo;
+  if (B && B.unit) return null;
+  if (!G) return _sgBusy.has(M.vendor_id || M.vendor_name) ? { busy: true, text: '브이월드에서 부지·건물 윤곽을 받는 중입니다…' } : { text: '부지·건물 윤곽(브이월드)을 아직 받지 못했습니다.' };
+  if (G.err) return { text: `부지·건물 윤곽을 받지 못했습니다 — ${G.err}` };
+  if (!G.ref || !(G.ref.bldgs || []).length) return { text: `비교 기준(한국콜마 세종) 건물 윤곽을 받지 못했습니다${G.ref && G.ref.bldErr ? ` — ${G.ref.bldErr}` : ''}.` };
+  if (G.site && G.site.bldErr) return { text: `이 공장의 건물 윤곽 조회가 실패했습니다 — ${G.site.bldErr}` };
+  if (G.site && !(G.site.bldgs || []).length) return { text: '지도(브이월드 도로명주소 건물)에 이 필지의 건물 윤곽이 없습니다 — 육면체로만 비교합니다.', none: true };
+  return null;
+}
 // 교차 진단의 '주소 정합성'을 좌표 거리로 다시 판정한다(글자만 다른 같은 건물의 오경보를 걷어 낸다)
 function sgPatchCross(report) {
   const G = report.meta && report.meta.geo;
@@ -325,8 +403,10 @@ function sgTruckExtra(report) {
   const G = report.meta && report.meta.geo;
   if (!G || !G.site) return null;
   const road = sgRoad(G.site.uses || []), rm = sgRoadMax(road);
-  const turn = G.site.parcel && G.site.parcel.ring ? sgTurnCircle(G.site) : null;
-  return { road, rm, turn };
+  const B = report.meta.bld && report.meta.bld.arch ? report.meta.bld : null;
+  const g = B && B.unit ? null : sgMineModel(G.site, B);
+  const yard = g ? sgYard(g) : null;
+  return { road, rm, turn: yard ? yard.turn : null, yard, est: g ? g.bldgs.filter((b) => b.est) : [] };
 }
 
 // ── 3D 규모 비교 ── 브이월드 건물 윤곽을 지상 층수만큼 세워 한국콜마 세종 건물과 같은 축척으로 나란히(또는 겹쳐) 본다.
@@ -439,13 +519,13 @@ function sg3dData(report, B) {
     const s = Math.sqrt(a) / 2;
     mine = { o: null, parcel: null, unit: true, bldgs: [{ pts: [[-s, -s], [s, -s], [s, s], [-s, s]], floors: 1 }] };
   } else {
-    if (!(S.bldgs || []).length) return null;
-    const so = sgCentroid(S.parcel && S.parcel.ring ? S.parcel.ring : S.bldgs.flatMap((b) => b.ring)), sM = sgM(so);
-    // 브이월드 층수가 비면(전부 1층 이하) 건축물대장의 평균 층수(연면적 ÷ 건축면적)로 채운다
+    const g0 = sgMineModel(S, B);
+    if (!g0) return null;
+    // 브이월드 층수가 비면(전부 1층 이하·대장 짝 없음) 건축물대장의 평균 층수(연면적 ÷ 건축면적)로 채운다
     const avgF = B && B.arch && B.tot ? Math.max(1, Math.min(15, Math.round(B.tot / B.arch))) : 1;
-    const noF = S.bldgs.every((b) => !b.floors || b.floors <= 1) && avgF > 1;
-    mine = { o: so, parcel: S.parcel && S.parcel.ring ? open(S.parcel.ring).map(sM) : null, estF: noF ? avgF : null,
-      bldgs: S.bldgs.map((b) => ({ pts: open(b.ring).map(sM), floors: noF ? avgF : (b.floors || 1) })) };
+    const noF = g0.bldgs.filter((b) => !b.est).every((b) => !b.floors || b.floors <= 1) && avgF > 1;
+    mine = { ...g0, estF: noF ? avgF : null, bldgs: g0.bldgs.map((b) => ({ ...b, floors: b.est ? b.floors || 1 : noF ? avgF : (b.floors || 1) })) };
+    mine.yard = sgYard(g0);
   }
   const sum = (g) => g.bldgs.reduce((a, b) => a + sgArea(b.pts), 0);
   const gfa = (g) => g.bldgs.reduce((a, b) => a + sgArea(b.pts) * (b.floors || 1), 0);
@@ -482,11 +562,13 @@ function sg3dHtml(report, B) {
       + `<div class="s3-b k"><i style="width:${Math.max(1.5, (b / mx) * 100).toFixed(1)}%"></i><em>${unitTxt(b)}</em></div></div></div>`;
   };
   const html = `<div class="s3"><div class="s3-stage"><canvas class="s3-cv" role="img" aria-label="${esc(nm)} 건물과 한국콜마 세종 건물을 같은 축척 3D로 나란히 세운 그림"></canvas>`
-    + `<div class="s3-ctl"><button type="button" class="nb-btn sm" data-s3="side" aria-pressed="true">위아래로</button><button type="button" class="nb-btn sm" data-s3="over" aria-pressed="false">겹쳐 보기</button><button type="button" class="nb-btn sm" data-s3="reset">처음 시점</button><button type="button" class="nb-btn sm dark" data-s3="explode">층별로 펼쳐 보기</button></div>`
+    + `<div class="s3-ctl"><button type="button" class="nb-btn sm" data-s3="side" aria-pressed="true">위아래로</button><button type="button" class="nb-btn sm" data-s3="over" aria-pressed="false">겹쳐 보기</button><button type="button" class="nb-btn sm" data-s3="reset">처음 시점</button>${D.mine.yard ? '<button type="button" class="nb-btn sm" data-s3="yard">마당 보기</button>' : ''}<button type="button" class="nb-btn sm dark" data-s3="explode">층별로 펼쳐 보기</button></div>`
     + `<div class="s3-zoom"><button type="button" class="nb-btn sm" data-s3="in" aria-label="확대">+</button><button type="button" class="nb-btn sm" data-s3="out" aria-label="축소">−</button></div>`
     + `<span class="s3-hint">끌어서 돌리기 · 누르면 층별로 펼쳐 보기 · +− 확대</span></div>`
     + `<div class="s3-side"><p class="s3-head"><b>${esc(nm)}</b>의 바닥 면적은 한국콜마 세종의 <em>${pct(st.myFoot, st.refFoot)}</em>${unit ? ' (호실 전용)' : ''}</p>`
-    + `<div class="s3-legend"><span><i class="s3-sw m"></i>${esc(nm)}${unit ? ' 호실' : ` ${D.mine.bldgs.length}동`}</span><span><i class="s3-sw k"></i>한국콜마 세종 ${D.ref.bldgs.length}동${D.ref.estN ? ` <small>(점선 ${D.ref.estN}동 위치 추정)</small>` : ''}</span></div>`
+    + `<div class="s3-legend"><span><i class="s3-sw m"></i>${esc(nm)}${unit ? ' 호실' : ` ${D.mine.bldgs.length}동`}</span><span><i class="s3-sw k"></i>한국콜마 세종 ${D.ref.bldgs.length}동${D.ref.estN ? ` <small>(점선 ${D.ref.estN}동 위치 추정)</small>` : ''}</span>`
+    + (D.mine.yard ? `<span><i class="s3-sw y"></i>마당 · 차가 쓸 수 있는 트인 땅 약 ${sgPy(D.mine.yard.usable)}평</span><span><i class="s3-sw n"></i>좁은 띠(폭 ${SG_LANE_W}m 미만) 약 ${sgPy(D.mine.yard.free - D.mine.yard.usable)}평 · 점선 원 = 회차 반경 ${D.mine.yard.turn.r}m</span>` : '')
+    + (D.mine.estN ? `<span><small>${esc(nm)} 점선 ${D.mine.estN}동 — 지도에 없는 대장 동(위치 추정)</small></span>` : '') + '</div>'
     + bar('바닥 면적', st.myFoot, st.refFoot, (v) => `${sgPy(v)}평`)
     + bar(reg ? '연면적' : '추정 연면적', st.myGfa, st.refGfa, (v) => `${sgPy(v)}평`)
     + bar('최고 층수', st.myTop, st.refTop, (v) => `${v}층`)
@@ -496,6 +578,7 @@ function sg3dHtml(report, B) {
     '한국콜마 기준: 세종 산단길 22-17(관정리 732) 필지의 모든 동(건축물대장 기준)', `높이는 층수 × ${SG_FLOOR_M}m로 가정했습니다`,
     D.ref.bldgs.some((b) => b.mapFloors) ? `한국콜마 층수는 건축물대장 기준입니다(지도 ${[...new Set(D.ref.bldgs.filter((b) => b.mapFloors).map((b) => b.mapFloors))].join('·')}층 → 대장 지상 ${[...new Set(D.ref.bldgs.filter((b) => b.mapFloors).map((b) => b.floors))].join('·')}층)` : '',
     unit ? '오피스형 건물 입주사라 건물 전체 대신 호실 전용면적만큼의 한 층짜리 상자로 그렸습니다' : '',
+    D.mine.yard ? `마당: 필지 경계에서 건물(지도 윤곽 + 지도에 없는 대장 동의 추정 상자)을 뺀 빈 땅. 주황 = 폭 ${SG_LANE_W}m 원이 지나가는 트인 땅(차가 서고 돌 수 있는 곳), 회색 = 건물 사이·담장 옆 좁은 띠. 겹쳐 보기에서는 숨깁니다` : '',
     D.mine.estF ? `브이월드에 층수가 없어 건축물대장 평균 층수(연면적 ÷ 건축면적 ≈ ${D.mine.estF}층)로 세웠습니다` : ''].filter(Boolean);
   return { html, src, D, badge: sgChip('info', `콜마 대비 ${pct(st.myFoot, st.refFoot)}`) };
 }
@@ -591,6 +674,23 @@ function sg3dDraw(cv, D, st) {
     if (sat) texture(sat, o, 0, gp, 0.9); else poly(gp, shade(rgbc, 1.6, 0.1), null);
     poly(gp, null, key === 'm' ? shade(mRGB, 1, 0.9) : line, [4, 3]);
   });
+  // 마당 — 조회 업체 부지의 빈 땅. 차가 쓸 수 있는 트인 땅(주황)과 좁은 띠(빗금 회색), 회차 원(점선)
+  const Y = D.mine.yard;
+  if (Y && !over && st.yard !== false) {
+    const o = off;
+    const fillRuns = (u, style) => {
+      c.beginPath();
+      Y.runs.forEach((r) => { if (r[4] !== u) return; const q = [[r[0], r[2]], [r[1], r[2]], [r[1], r[3]], [r[0], r[3]]].map(([x, y]) => P([x + o[0], y + o[1], 0.05]));
+        c.moveTo(q[0].x, q[0].y); c.lineTo(q[1].x, q[1].y); c.lineTo(q[2].x, q[2].y); c.lineTo(q[3].x, q[3].y); c.closePath(); });
+      c.fillStyle = style; c.fill();
+    };
+    fillRuns(0, 'rgba(120,126,136,0.38)');
+    fillRuns(1, 'rgba(245,158,11,0.5)');
+    if (Y.turn && Y.turn.r > 0.5) {
+      const pts = []; for (let k = 0; k < 48; k++) { const a = (k / 48) * Math.PI * 2; pts.push(P([Y.turn.c[0] + o[0] + Math.cos(a) * Y.turn.r, Y.turn.c[1] + o[1] + Math.sin(a) * Y.turn.r, 0.1])); }
+      poly(pts, null, 'rgba(180,83,9,0.95)', [5, 3]);
+    }
+  }
   // 건물 — 먼 것부터. 겹쳐 보기에서는 콜마를 다 그린 뒤 업체를 위에 반투명으로
   const L = [Math.cos(-0.8), Math.sin(-0.8)];
   const mk = ({ g, o, rgbc, a, key, sat }) => g.bldgs.map((b) => {
@@ -655,6 +755,14 @@ function sgBind3d(root, D, label) {
   root.querySelectorAll('[data-s3]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.s3;
     if (k === 'explode') { openEx(); return; }
+    // 마당 보기 — 조회 업체 부지를 화면 가득 키워 거의 위에서 내려다본다
+    if (k === 'yard') {
+      st.mode = 'side'; root.querySelectorAll('[data-s3="side"],[data-s3="over"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.s3 === 'side')));
+      const ext = (pts) => { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
+      const all = (g) => g.bldgs.flatMap((b) => b.pts).concat(g.parcel || []);
+      const rM = ext(all(D.ref)), mM = ext(all(D.mine)) || 1;
+      st.zoom = Math.max(1.5, Math.min(6, (rM + mM) / mM * 0.8)); st.pitch = 1.35; st.yaw = 0; draw(); return;
+    }
     if (k === 'in' || k === 'out') st.zoom = Math.max(0.6, Math.min(6, st.zoom * (k === 'in' ? 1.4 : 1 / 1.4)));
     else if (k === 'reset') { st.yaw = -0.18; st.pitch = 0.95; st.zoom = SG_Z0; } else { st.mode = k; root.querySelectorAll('[data-s3="side"],[data-s3="over"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.s3 === k))); }
     draw();

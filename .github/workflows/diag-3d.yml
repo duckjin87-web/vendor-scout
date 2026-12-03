@@ -1,0 +1,66 @@
+name: Diagnose 3D compare and yard (mobile re-search)
+
+# 배포 사이트를 휴대폰 화면으로 열어 같은 업체를 두 번 연달아 조회하고, 3D 규모 비교(캔버스)가 남는지와
+# 마당(필지 − 건물) 계산·입차 판정을 로그에 남긴다. 화면은 실행 결과물로 올린다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      name: { description: '상호', required: true, type: string, default: '피엘코스메틱' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Run
+        env:
+          SITE: ${{ inputs.site }}
+          NAME: ${{ inputs.name }}
+        run: |
+          npm i -s playwright@1.56.1 2>&1 | tail -2
+          npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null 2>&1 || true
+          mkdir -p out
+          cat > d.mjs <<'JS'
+          import { chromium, devices } from 'playwright';
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3500));
+          const b = await chromium.launch();
+          const ctx = await b.newContext({ ...devices['Pixel 7'] });
+          const page = await ctx.newPage();
+          page.on('pageerror', (e) => n('pageerror ' + e.message));
+          await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
+          await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
+          await page.reload(); await page.waitForTimeout(3000);
+          n('build ' + await page.evaluate(() => BUILD));
+          for (const round of [1, 2, 3]) {
+            const wait = round === 2 ? 1500 : 25000;   // 2회차는 앞선 브이월드 조회가 끝나기 전에 다시 검색
+            const r = await page.evaluate(async ([q, wait]) => {
+              const res = await liveLookup(q); let rep = res.report;
+              if (!rep && res.candidates) { const c = res.candidates.find((x) => x.licSucc) || res.candidates.find((x) => x.mfds && !x.noLicense) || res.candidates[0]; rep = await (c.mfds ? finishLiveMfds(q, c) : finishLive(q, { ...c, _lookup: c._lookup })); }
+              render(rep); const t = document.getElementById('rtab-area'); if (t) t.click();
+              await new Promise((ok) => setTimeout(ok, wait));
+              const R = currentReport, G = R.meta.geo;
+              return { name: R.meta.vendor_name, geo: G ? { err: G.err, site: G.site && (G.site.bldgs || []).length, siteErr: G.site && G.site.bldErr, ref: G.ref && (G.ref.bldgs || []).length, refErr: G.ref && G.ref.bldErr } : null,
+                cv: !!document.querySelector('.s3-cv'), miss: (document.querySelector('.s3-miss') || {}).innerText || '', lead: (document.querySelector('.tk-lead') || {}).innerText || '',
+                legend: (document.querySelector('.s3-legend') || {}).innerText || '', rows: [...document.querySelectorAll('.tk-row')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | ') };
+            }, [process.env.NAME, wait]);
+            n(`[${round}회차] ${JSON.stringify(r)}`);
+          }
+          await page.waitForTimeout(20000);
+          n('마지막 ' + await page.evaluate(() => `canvas=${!!document.querySelector('.s3-cv')} miss=${(document.querySelector('.s3-miss') || {}).innerText || ''}`));
+          await page.evaluate(() => { const y = document.querySelector('[data-s3="yard"]'); if (y) y.click(); });
+          await page.waitForTimeout(4000);
+          const el = await page.$('.at-cat-cmp'); if (el) await el.screenshot({ path: 'out/cmp.png' });
+          const tk = await page.$('.at-cat-truck'); if (tk) await tk.screenshot({ path: 'out/truck.png' });
+          await b.close();
+          JS
+          node d.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diag-3d
+          path: out/

@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 276;
+const BUILD = 277;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -8005,13 +8005,33 @@ const TRUCKS = [
   { name: '18톤 장축', m: 12, len: '약 12m', plt: '18PLT', need: 400 },
   { name: '40ft 컨테이너', m: 16.7, len: '약 16.7m', plt: '20PLT', need: 750, trailer: true },
 ];
-function truckAccess(plat, arch, collective) {
+function truckAccess(plat, arch, collective, geoYard) {
   if (!plat || !arch) return null;
   if (collective) return { collective: true };
-  const yard = Math.max(0, plat - arch), usable = yard * 0.8;
+  // 필지·건물 도형으로 잰 마당이 있으면 그것을 쓴다 — 대지 − 건평은 건물 사이 좁은 틈까지 마당으로 쳐서 넓게 나온다
+  const G = geoYard && geoYard.parcel && Math.abs(geoYard.parcel - plat) / plat < 0.25 ? geoYard : null;
+  const yard = G ? G.free : Math.max(0, plat - arch), usable = G ? G.usable : yard * 0.8;
   const rows = TRUCKS.map((t) => ({ ...t, st: usable >= t.need * 1.5 ? 'ok' : usable >= t.need ? 'tight' : 'hard' }));
   const top = rows.filter((r) => r.st !== 'hard').pop();
-  return { yard, usable, rows, max: top ? top.name : null };
+  return { yard, usable, rows, max: top ? top.name : null, geo: !!G, regYard: Math.max(0, plat - arch) };
+}
+// 화면·인쇄가 같이 쓰는 입차 판정 — 마당 넓이(도형 우선) + 브이월드 도로 폭·회차 원
+function truckEval(report, B, collective) {
+  if (!B) return null;
+  const E = !collective && typeof sgTruckExtra === 'function' ? sgTruckExtra(report) : null;
+  const T = truckAccess(B.plat, B.arch, collective, E && E.yard);
+  if (!T) return null;
+  T.E = E;
+  if (E && T.rows) {
+    T.rows.forEach((r, i) => {
+      // 도로가 무난한 차보다 한 단계 큰 차는 '빠듯'(회전 반경 확인), 그 위는 '어려움'
+      if (E.rm && i > E.rm.idx + (E.rm.strict ? 0 : 1)) { r.st = 'hard'; r.why = '진입 도로가 좁음'; }
+      else if (E.rm && i > E.rm.idx) { if (r.st === 'ok') r.st = 'tight'; r.why = '진입 도로 폭 — 회전 반경 확인'; }
+      else if (E.turn && r.st === 'ok' && E.turn.r < SG_TURN_R[i]) { r.st = 'tight'; r.why = '마당 안 회차 어려움 — 후진 진입'; }
+    });
+    const top = T.rows.filter((r) => r.st !== 'hard').pop(); T.max = top ? top.name : null;
+  }
+  return T;
 }
 function renderAreaTab(report) {
   const M = report.meta || {};
@@ -8099,25 +8119,20 @@ function renderAreaTab(report) {
   // 화물차 입차 예상 — 대지면적에서 건축면적(건평)을 뺀 마당 넓이로만 대략 가늠한다
   const truckPart = () => {
     if (!B) return null;
-    const T = truckAccess(B.plat, B.arch, B.collective || !!B.unit || parts.some((p) => p.collective));
+    const T = truckEval(report, B, B.collective || !!B.unit || parts.some((p) => p.collective));
     if (!T) return null;
     const ST = { ok: '여유', tight: '빠듯', hard: '어려움' };
-    // 브이월드 보강 — 접한 도로 폭과 마당에 들어가는 회차 원으로 판정을 한 번 더 깎는다
-    const E = !T.collective && typeof sgTruckExtra === 'function' ? sgTruckExtra(report) : null;
-    if (E && T.rows) {
-      T.rows.forEach((r, i) => {
-        // 도로가 무난한 차보다 한 단계 큰 차는 '빠듯'(회전 반경 확인), 그 위는 '어려움'
-        if (E.rm && i > E.rm.idx + (E.rm.strict ? 0 : 1)) { r.st = 'hard'; r.why = '진입 도로가 좁음'; }
-        else if (E.rm && i > E.rm.idx) { if (r.st === 'ok') r.st = 'tight'; r.why = '진입 도로 폭 — 회전 반경 확인'; }
-        else if (E.turn && r.st === 'ok' && E.turn.r < SG_TURN_R[i]) { r.st = 'tight'; r.why = '마당 안 회차 어려움 — 후진 진입'; }
-      });
-      const top = T.rows.filter((r) => r.st !== 'hard').pop(); T.max = top ? top.name : null;
-    }
+    const E = T.E;
     const extra = E ? `<ul class="tk-extra">${E.road ? `<li>접한 도로 <b>${esc(E.road.name.replace(/\(폭.*$/, ''))} (폭 ${E.road.lo ? `${E.road.lo}~` : ''}${E.road.hi}m)</b> — ${esc(E.rm.text)}</li>` : '<li>접한 도시계획도로가 없습니다 — 진입로 폭은 현장에서 확인하세요</li>'}`
       + `${E.turn ? `<li>부지 안 빈 땅에 들어가는 가장 큰 회차 원 <b>반경 약 ${E.turn.r}m</b> — ${(() => { const k = SG_TURN_R.filter((x) => x <= E.turn.r).length; return k ? `${esc(TRUCKS[k - 1].name)}까지 마당 안에서 돌려 나갈 수 있습니다` : '마당 안 회차는 어렵습니다(후진 진입)'; })()}</li>` : ''}</ul>` : '';
     const lead = T.collective
       ? '<p class="tk-lead">지식산업센터 등 <b>여러 회사가 입주한 건물</b>이라 대지·마당이 건물 전체 몫입니다 — 차량은 <b>공용 하역장·화물 엘리베이터</b> 기준으로 관리사무소에 확인하세요.</p>'
-      : `<p class="tk-lead">마당(대지 − 건평) <b>약 ${py(T.yard)}평</b> (${m2(T.yard)}) · 차가 쓸 수 있는 넓이는 마당의 80%인 약 ${m2(T.usable)}로 봤습니다.`
+      : T.geo
+        ? `<p class="tk-lead">마당(필지 − 건물) <b>약 ${py(T.yard)}평</b> (${m2(T.yard)}) 중 <b>폭 ${SG_LANE_W}m 이상으로 트인 땅은 약 ${py(T.usable)}평</b> (${m2(T.usable)}) — 건물 사이·담장 옆 좁은 띠는 차가 쓰기 어려워 뺐습니다.`
+          + `${E.est && E.est.length ? ` 지도에 윤곽이 없는 ${E.est.map((b) => `${esc(!b.name ? '부속동' : /동$/.test(b.name) ? b.name : `${b.name}동`)}(${m2(b.arch)})`).join(', ')}은 대장 면적만큼 빈 땅에 세워 마당에서 뺐습니다(위치 추정 — 3D 그림의 점선 상자).` : ''}`
+          + ` <small>대장 계산(대지 − 건평)으로는 ${py(T.regYard)}평이지만 실제로 트인 땅은 이보다 좁습니다. 3D 규모 비교 그림에 마당을 칠해 두었습니다.</small>`
+          + ` <b>${T.max ? `${esc(T.max)}까지 입차 예상` : '1톤도 마당 안 정차가 어렵습니다 — 도로변 하역 예상'}</b></p>`
+        : `<p class="tk-lead">마당(대지 − 건평) <b>약 ${py(T.yard)}평</b> (${m2(T.yard)}) · 차가 쓸 수 있는 넓이는 마당의 80%인 약 ${m2(T.usable)}로 봤습니다.`
         + ` <b>${T.max ? `${esc(T.max)}까지 입차 예상` : '1톤도 마당 안 정차가 어렵습니다 — 도로변 하역 예상'}</b></p>`;
     // 한 줄에 한 차종 — 차종·길이·PLT·필요 마당·판정을 같은 칸 너비로 맞춰 2열로 촘촘히
     const WHY = { tight: '후진 진입·회차 확인', hard: '도로 정차·하역 예상' };
@@ -8127,7 +8142,7 @@ function renderAreaTab(report) {
         + `<small><i>필요 마당 </i>${m2(r.need)}</small><span class="tk-st ${r.st}">${ST[r.st]}</span></div>`).join('')
       + '</div>';
     const src = [
-      '마당 = 대지면적 − 건축면적(국토부 건축물대장). 그중 80%를 차가 쓸 수 있다고 봤습니다(조경·통로 등 20% 제외)',
+      T.geo ? `마당 = 브이월드 필지 경계 − 건물 윤곽(지도에 없는 대장 동은 같은 면적의 상자로 빈 땅에 추정 배치). 차가 쓸 수 있는 땅 = 그중 폭 ${SG_LANE_W}m 원이 지나갈 수 있는 부분` : '마당 = 대지면적 − 건축면적(국토부 건축물대장). 그중 80%를 차가 쓸 수 있다고 봤습니다(조경·통로 등 20% 제외) — 부지 도형을 받으면 실제 트인 땅으로 다시 잽니다',
       '필요 마당은 정차·하역·회차 공간을 차 길이와 회전반경으로 어림한 경험치입니다',
       E ? '접한 도로 폭: 브이월드 토지이용계획의 도시계획도로 · 회차 원: 부지 경계에서 건물 윤곽을 뺀 빈 땅에 들어가는 가장 큰 원' : '',
       'PLT: 표준 팔레트(1.1m × 1.1m) 한 단 기준 대략치 — 적재함 폭·윙바디 여부에 따라 달라집니다',
@@ -8260,7 +8275,12 @@ function renderAreaTab(report) {
           + `<div data-view="shape"${view === 'shape' ? '' : ' hidden'}>${s3.html}<p class="s3-pred">지도의 건물 윤곽에 지상 층수를 세운 <b>예측 모양</b>입니다 — 실제 높이·지붕 모양과 다를 수 있습니다.</p></div>`
           + `<div data-view="box"${view === 'box' ? '' : ' hidden'}><div data-slot="cmp"></div></div>`,
         src: [...s3.src, ...boxSrc], badge: s3.badge }
-      : { html: '<div data-slot="cmp"></div>', src: ['건물 윤곽(브이월드)을 아직 받지 못해 건축물대장 면적의 육면체로만 비교합니다', ...boxSrc] };
+      : (() => {
+        // 3D를 못 그리는 이유를 숨기지 않는다 — 받는 중·실패·지도에 윤곽 없음. 실패면 다시 받기 버튼
+        const why = sg && B && typeof sg3dWhy === 'function' ? sg3dWhy(report, B) : null;
+        const note = why ? `<p class="s3-miss">${esc(why.text)}${why.busy || why.none ? '' : ' <button type="button" class="nb-btn sm" data-act="s3-retry">다시 받기</button>'}${why.busy || why.none ? '' : '<br><small>그동안은 건축물대장 면적의 육면체로 비교합니다.</small>'}</p>` : '';
+        return { html: `${note}<div data-slot="cmp"></div>`, src: ['건물 윤곽(브이월드)을 받지 못하면 건축물대장 면적의 육면체로만 비교합니다', ...boxSrc] };
+      })();
     const place = sg ? sgPlace(report, B) : null;
     const placePart = { html: `${place ? place.html : ''}<div data-slot="rv"></div>`, src: place ? place.src : [], badge: place ? place.badge : '', titled: !!(place && place.titled) };
     const tk = truckPart();
@@ -8370,6 +8390,7 @@ function renderAreaTab(report) {
     const act = b.dataset.act;
     if (act === 'at-edit') { ui.editing = true; ui.err = ''; paint(); }
     else if (act === 'at-cancel') { ui.editing = false; ui.err = ''; paint(); }
+    else if (act === 's3-retry') { if (typeof sgEnsure === 'function') sgEnsure(report, { force: true }); paint(); }
     else if (act === 'at-rv') { ui.rvSite = b.dataset.addr; paint(); const r = wrap.querySelector('.rv'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     else if (act === 'at-use') run('main', () => lookupMain(b.dataset.addr));
     else if (act === 'at-reset') {
