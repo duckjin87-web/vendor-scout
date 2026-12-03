@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 272;
+const BUILD = 273;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -2554,12 +2554,17 @@ async function finishLiveMfds(name, cand) {
     // 붙인 이름·뗀 이름으로 100건씩 받아 합치고, 사업자번호가 같은 법인을 먼저 고른다.
     const F = bz ? await fscByBz(cand.corpNm, bz) : { pick: null, all: window.mapCorpCandidates(await proxyGet('corp', { name: cand.corpNm, rows: '100' })) };
     const cc = F.all;
-    const mine = cc.filter((x) => nk(x.corpNm) === nk(cand.corpNm));
+    // 사업자번호를 알고 있으면 번호가 다른 법인은 이름이 같아도 남의 회사다 — 후보에서 뺀다.
+    // (2026-12 유엔에이: 명단의 684-87-03709 신설 법인이 금융위에 아직 없어, 이름이 같은 아산의 폐업 법인
+    //  312-86-63260을 '동명이 하나뿐'이라며 골라 사업자 상태가 폐업자로 나왔다)
+    const dgB = (v) => String(v || '').replace(/\D/g, '');
+    const mine = cc.filter((x) => nk(x.corpNm) === nk(cand.corpNm) && !(bz.length === 10 && dgB(x.bzno).length === 10 && dgB(x.bzno) !== bz));
     // 동명 법인이 여럿일 때 아무거나 집으면 남의 회사 재무가 붙는다.
-    // ① 사업자번호가 같은 법인 ② 같은 시·군의 법인 ③ 동명이 하나뿐일 때만 그것.
+    // ① 사업자번호가 같은 법인 ② (번호가 빈 법인 중) 같은 시·군의 법인 ③ 동명이 하나뿐일 때만 그것.
     const pick = F.pick
       || (regionKeyOf(cand.addr) ? mine.find((x) => regionKeyOf(x.addr) === regionKeyOf(cand.addr)) : null)
-      || (mine.length === 1 ? mine[0] : null);
+      // 번호를 아는데 같은 번호의 법인이 없으면 '동명 하나뿐'으로 고르지 않는다 — 아래 번호 기반 조회로 간다
+      || (bz.length !== 10 && mine.length === 1 ? mine[0] : null);
     if (pick) return await finishLive(cand.corpNm, { ...pick, bzno: pick.bzno || bz || null, _lookup: cand._lookup || null, seq: cand.seq || null, pdate: cand.pdate || null });
   } catch { /* 금융위 재조회 실패 → 상호·사업자번호 기반 */ }
   // 금융위에 없거나 특정 못 해도, 식약처가 준 사업자번호가 있으면 국세청·국민연금·보험까지 간다
@@ -2577,7 +2582,10 @@ async function liveLookup(name) {
   const tryCorp = async (q, extra) => { try { return window.mapCorpCandidates(await proxyGet('corp', { ...(q ? { name: q } : {}), ...(extra || {}) })); } catch { return []; } };
   if (bno) {
     // (1) 금융위 corp를 bzno 파라미터로 직접 조회(지원 시 정확) …
-    let byBno = await tryCorp(null, { bzno: bno });
+    // 번호로 불러도 상류가 번호를 무시하고 아무 법인이나 줄 수 있다 — 번호가 실제로 같은 법인만 남긴다
+    const sameBz = (c) => String(c.bzno || '').replace(/\D/g, '') === bno;
+    const anchorL = { typed: name, via: 'bzno', matched: nameOnly || bno, bzno: bno, why: '입력한 사업자번호' };
+    let byBno = (await tryCorp(null, { bzno: bno })).filter(sameBz);
     // (2) …미지원/0건이면 상호로 후보를 받아 bzno가 일치하는 법인을 선별(병기 조회 = 신뢰성↑).
     //     동명 계열사(코스맥스(주) vs 코스맥스엔비티) 중 요청한 사업자번호의 법인만 특정.
     if (!byBno.length && nameOnly) {
@@ -2589,19 +2597,21 @@ async function liveLookup(name) {
         const ledHit = ((await ledgerCandidates(nameOnly).catch(() => null)) || []).find((c) => String(c.bzno || '').replace(/\D/g, '') === bno);
         if (ledHit) return { report: await finishLiveMfds(nameOnly, ledHit) };
         // bzno가 후보에 없으면(금융위 미수록) 상호 후보를 그대로 제시 — 사용자가 선택
-        return byName.length === 1
-          ? { report: await finishLive(nameOnly, { ...byName[0], bzno: byName[0].bzno || bno }) }
-          : { candidates: await withMfdsCands(byName, nameOnly), name: `${nameOnly} (사업자 ${bno})`, source: 'fsc' };
+        // 이름이 같아도 번호가 다른 법인은 남의 회사 — 번호가 빈 법인 하나일 때만 그 법인으로, 아니면 번호로 조회한다
+        const noBz = byName.filter((c) => !String(c.bzno || '').replace(/\D/g, ''));
+        if (byName.length === 1 && noBz.length === 1) return { report: await finishLive(nameOnly, { ...noBz[0], bzno: bno, _lookup: anchorL }) };
+        if (byName.every((c) => !sameBz(c))) return { report: await finishLive(nameOnly, { corpNm: nameOnly, bzno: bno, _lookup: anchorL }) };
+        return { candidates: await withMfdsCands(byName, nameOnly), name: `${nameOnly} (사업자 ${bno})`, source: 'fsc' };
       }
     }
-    if (byBno.length === 1) return { report: await finishLive(nameOnly || byBno[0].corpNm, { ...byBno[0], bzno: byBno[0].bzno || bno }) };
+    if (byBno.length === 1) return { report: await finishLive(nameOnly || byBno[0].corpNm, { ...byBno[0], bzno: bno, _lookup: anchorL }) };
     if (byBno.length >= 2) {
       const hit = nameOnly ? matchByNameApp(nameOnly, byBno) : null;
-      if (hit) return { report: await finishLive(nameOnly, { ...hit, bzno: hit.bzno || bno }) };
+      if (hit) return { report: await finishLive(nameOnly, { ...hit, bzno: bno, _lookup: anchorL }) };
       return { candidates: await withMfdsCands(byBno, nameOnly || bno), name: nameOnly || bno, source: 'fsc' };
     }
     // 금융위 법인 0건 → 사업자번호로 국세청·국민연금·식약처·집계까지 최대 조회(개인/소규모 대응)
-    return { report: await finishLive(nameOnly || bno, { corpNm: nameOnly || bno, bzno: bno }) };
+    return { report: await finishLive(nameOnly || bno, { corpNm: nameOnly || bno, bzno: bno, _lookup: anchorL }) };
   }
 
   // ── 상호 조회 ── '(주)'를 빼고 치면 금융위가 0건을 주거나 엉뚱한 법인 하나만 주는 일이 잦다.
@@ -4443,6 +4453,19 @@ function liveProgPaint() {
 setInterval(() => { if (liveProg.stage === 'src' && document.querySelector('[data-ld-prog]')) liveProgPaint(); }, 1000);
 
 async function finishLive(name, corp) {
+  // ── 업체 특정 안전장치 ── 조회 근거(식약처 명단 등)가 정한 사업자번호와 넘어온 법인의 번호가 다르면
+  // 그 법인은 이름만 같은 다른 회사다. 금융위 값(법인번호·대표·본점·재무)을 버리고 근거 번호로만 조회한다.
+  // 어느 경로로 들어오든 남의 회사 국세청 상태(폐업자 등)·재무가 이 업체에 붙지 않게 한다.
+  {
+    const dgB = (v) => String(v || '').replace(/\D/g, '');
+    const L = corp && corp._lookup;
+    const anchor = L && !L.prevBz ? dgB(L.bzno) : '';
+    const got = dgB(corp && corp.bzno);
+    if (anchor.length === 10 && got.length === 10 && got !== anchor) {
+      const skipped = `금융위의 동명 법인 「${corp.corpNm || ''}」(사업자 ${got}${corp.crno ? ` · 법인 ${corp.crno}` : ''})은 사업자번호가 달라 다른 회사로 보고 쓰지 않았습니다`;
+      corp = { corpNm: (L && L.matched) || corp.corpNm, bzno: anchor, addr: null, _lookup: { ...L, why: [L.why, skipped].filter(Boolean).join(' · '), fscSkipped: { bz: got, crno: corp.crno || null } }, seq: corp.seq || null, pdate: corp.pdate || null };
+    }
+  }
   const nm = stripCorp(corp.corpNm || name);
   // 웹 사업자정보 — 법인등록번호·대표자·개업일이 공식 자료에 없을 때의 보강(재무·진위확인이 이 값을 기다린다)
   const bizWebP = corp.bzno ? bizWebLookup(corp.bzno).catch(() => null) : Promise.resolve(null);

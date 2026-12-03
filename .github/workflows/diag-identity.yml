@@ -1,0 +1,52 @@
+name: Diagnose vendor identity (business number)
+
+# 배포 사이트에서 업체를 조회해 리포트의 사업자번호·법인번호·국세청 상태가 조회 근거(식약처 명단 등)의 번호와 같은지 본다.
+# 동명 법인을 잘못 골라 남의 회사 상태(폐업자 등)가 붙는 문제를 점검한다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      queries: { description: '조회 입력(| 구분)', required: true, type: string, default: '주식회사 유엔에이|유엔에이 684-87-03709|한국콜마|코스맥스' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Run
+        env:
+          SITE: ${{ inputs.site }}
+          QS: ${{ inputs.queries }}
+        run: |
+          npm i -s playwright@1.56.1 2>&1 | tail -2
+          npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          cat > d.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3000));
+          const b = await chromium.launch();
+          const page = await b.newPage();
+          page.on('pageerror', (e) => n('pageerror ' + e.message));
+          await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
+          await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
+          await page.reload(); await page.waitForTimeout(3000);
+          n('build ' + await page.evaluate(() => BUILD));
+          for (const q of process.env.QS.split('|')) {
+            const r = await page.evaluate(async (x) => {
+              const res = await liveLookup(x).catch((e) => ({ err: e.message }));
+              if (res.err) return { err: res.err };
+              let rep = res.report, picked = null;
+              if (!rep && res.candidates) { const c = res.candidates.find((y) => y.licSucc) || res.candidates.find((y) => y.mfds && !y.noLicense) || res.candidates[0]; picked = `${c.corpNm}/${c.bzno || ''}`; rep = await (c.mfds ? finishLiveMfds(x, c) : finishLive(x, { ...c, _lookup: c._lookup })); }
+              const v = (k) => ((rep.basic || []).find((y) => y.key === k) || {}).value;
+              const L = rep.meta.lookup || {};
+              return { picked, name: rep.meta.vendor_name, anchor: L.bzno || null, bz: v('사업자등록번호'), crno: v('법인등록번호'), st: v('사업자 상태'), ceo: v('대표자'), hq: v('본점주소'), why: L.why || '', risk: (rep.risk_flags || []).map((f) => f.type).join(',') };
+            }, q);
+            const okBz = r.anchor && r.bz ? (String(r.anchor).replace(/\D/g, '') === String(r.bz).replace(/\D/g, '') ? '일치' : '불일치!!') : '-';
+            n(`[${q}] ${JSON.stringify(r)} :: 근거번호 vs 리포트번호 ${okBz}`);
+          }
+          await b.close();
+          JS
+          node d.mjs
