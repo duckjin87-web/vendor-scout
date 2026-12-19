@@ -1144,8 +1144,7 @@ function mountReportTabs(root, report, actions, areaEl) {
     const on = bar.querySelector('.rtab[aria-selected="true"]');
     if (!on || !ink) return;
     if (instant) ink.style.transition = 'none';
-    ink.style.width = `${on.offsetWidth}px`;
-    ink.style.transform = `translateX(${on.offsetLeft}px)`;
+    inkTo(ink, on);
     if (instant) { void ink.offsetWidth; ink.style.transition = ''; }
   };
   const pane = (id, cls) => { const p = el('div', cls); p.id = `rpane-${id}`; p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', `rtab-${id}`); return p; };

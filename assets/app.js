@@ -10,7 +10,10 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 284;
+const BUILD = 285;
+// 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
+// 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
+const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
 // 선 아이콘 한 벌(lucide 모양, 24 격자 · 선 1.5) — 이모지 대신 쓴다. 색은 글자색을 따른다.
 const IC_P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -5499,7 +5502,7 @@ function evidenceCard(report) {
     + '<div class="evc-foot"><button type="button" class="lnk" data-evc-all>상세 자료 전체 보기 ↓</button><button type="button" class="evc-btn" data-evc-csv>엑셀로 받기</button></div>';
   const body = box.querySelector('.evc-body'), seg = box.querySelector('.seg'), knob = seg.querySelector('.seg-k');
   const bs = [...seg.querySelectorAll('button')];
-  const place = () => { const on = bs.find((b) => b.getAttribute('aria-pressed') === 'true'); if (!on || !on.offsetWidth) return; knob.style.width = `${on.offsetWidth}px`; knob.style.transform = `translateX(${on.offsetLeft}px)`; };
+  const place = () => { const on = bs.find((b) => b.getAttribute('aria-pressed') === 'true'); if (!on || !on.offsetWidth) return; inkTo(knob, on); };
   const show = (v) => { body.innerHTML = `<div class="evc-list">${views[v]()}</div>`; };
   bs.forEach((b) => b.addEventListener('click', () => { bs.forEach((x) => x.setAttribute('aria-pressed', String(x === b))); place(); show(b.dataset.v); }));
   if (window.ResizeObserver) new ResizeObserver(place).observe(seg);
@@ -5563,7 +5566,7 @@ function openFieldMode(report) {
     + `<div class="fm-tog"><span>확인함</span><button type="button" class="tog" role="switch" aria-checked="false" aria-label="확인함"></button></div></div>`
     + `<div class="fm-toast" role="status"></div></div>`;
   const body = ov.querySelector('.fm-body'), sheet = ov.querySelector('.fm-sheet'), scrim = ov.querySelector('.fm-scrim'), tog = ov.querySelector('.tog'), toast = ov.querySelector('.fm-toast');
-  const segPlace = () => { const sg = body.querySelector('.seg'); if (!sg) return; const on = sg.querySelector('[aria-pressed="true"]'), k = sg.querySelector('.seg-k'); if (on && on.offsetWidth) { k.style.width = `${on.offsetWidth}px`; k.style.transform = `translateX(${on.offsetLeft}px)`; } };
+  const segPlace = () => { const sg = body.querySelector('.seg'); if (!sg) return; const on = sg.querySelector('[aria-pressed="true"]'), k = sg.querySelector('.seg-k'); if (on && on.offsetWidth) { inkTo(k, on); } };
   // 하단 탭 바 — 눌린 탭만 알약이 되고 이름이 펼쳐진다(Expanding Label). 확인 탭에는 남은 필수가 있으면 점
   const tabsEl = ov.querySelector('.fm-tabs');
   const pillPlace = () => { const on = tabsEl.querySelector('[aria-current="page"]'), p = tabsEl.querySelector('.fm-pill'); if (on && on.offsetWidth) { p.style.width = `${on.offsetWidth}px`; p.style.transform = `translateX(${on.offsetLeft - 6}px)`; } };

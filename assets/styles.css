@@ -3400,3 +3400,8 @@ button > .ic:only-child, .vwhy-x .ic, .vc-edit .ic, .vc-del .ic, .rv-mini-btn .i
 .mk-bars rect { fill: color-mix(in srgb, var(--muted) 45%, var(--panel)); }
 .mk-bars rect:nth-last-of-type(2) { fill: var(--accent); }
 .mk-bars rect.cur { fill: transparent; stroke: var(--faint); stroke-dasharray: 3 2; }
+
+/* 미끄러지는 표시 — 너비 100px 고정, 위치·길이는 transform(translateX + scaleX)으로만(inkTo) */
+.rtab-ink, .seg .seg-k { width: 100px; transform-origin: 0 0; transition: transform .28s var(--mo); will-change: transform; }
+.seg .seg-k { transform: scaleX(0); }
+@media (prefers-reduced-motion: reduce) { .rtab-ink, .seg .seg-k { transition: none; } }
