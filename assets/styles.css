@@ -3234,3 +3234,74 @@ details.s3-cov ul { margin: 8px 0 0; padding: 10px 12px 10px 26px; background: v
 .s3-sw.n { background: repeating-linear-gradient(45deg, rgba(120, 126, 136, 0.55) 0 2px, transparent 2px 4px); border: 1px solid rgba(120, 126, 136, 0.6); }
 .s3-miss { padding: 10px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--soft, rgba(127, 127, 127, 0.08)); font-size: 13px; line-height: 1.55; }
 .s3-miss button { margin-left: 6px; }
+
+/* ═══ 모션 개선 (디자인은 그대로, 움직임만) — 공통 곡선 --mo ═══ */
+:root { --mo: cubic-bezier(.3, .7, .2, 1); }
+/* 13 삭제 되돌리기 — 알림에 「되돌리기」와 5초 줄어드는 막대, 지운 줄은 접히며 사라진다 */
+.sv-toast { display: flex; align-items: center; gap: 10px; overflow: hidden; }
+.sv-toast.undo { pointer-events: auto; padding-right: 8px; }
+.sv-undo { font: inherit; font-weight: 800; font-size: 13px; background: none; border: 0; color: #8fb2ff; min-height: 36px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+.sv-drain { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #8fb2ff; transform-origin: left; }
+.sv-toast.on .sv-drain { animation: svDrain 5s linear forwards; }
+@keyframes svDrain { to { transform: scaleX(0); } }
+.svl-row { transition: height .3s var(--mo), opacity .22s, padding .3s var(--mo); }
+.svl-row.gone { height: 0 !important; opacity: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; border-bottom-width: 0; }
+/* 07 아이콘 변신 · 08 펼쳐지는 버튼 — 저장 별이 채워지며 돌고, 옆에 「목록 보기」가 펼쳐진다 */
+.sv-btn[data-sv-kind="report"] { display: inline-flex; align-items: center; gap: 5px; }
+.sv-star { width: 16px; height: 16px; flex: none; transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.sv-star path { fill: transparent; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; transition: fill .25s; }
+.sv-btn.on .sv-star { transform: rotate(72deg); }
+.sv-btn.on .sv-star path { fill: currentColor; }
+.sv-btn.pop .sv-star { animation: svPop .45s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes svPop { 0% { transform: scale(.6) rotate(0); } 60% { transform: scale(1.3) rotate(80deg); } 100% { transform: scale(1) rotate(72deg); } }
+.sv-more { font: inherit; font-size: 13px; font-weight: 700; color: var(--gC); background: none; border: 0; padding: 0; min-height: 34px; cursor: pointer;
+  max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width .35s var(--mo), opacity .25s, padding .35s var(--mo); }
+.sv-more.on { max-width: 90px; opacity: 1; padding: 0 4px; }
+.sv-more:hover { text-decoration: underline; }
+@media print { .sv-more { display: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .sv-toast.on .sv-drain { animation: none; }
+  .svl-row, .sv-star, .sv-star path, .sv-more { transition: none; }
+  .sv-btn.pop .sv-star { animation: none; }
+}
+/* 08 펼쳐지는 버튼 — 「내보내기 ▾」 메뉴가 버튼 자리에서 아래로 늘어난다 */
+.act-pop { animation: none; opacity: 0; clip-path: inset(0 var(--cr, 0) calc(100% - 6px) var(--cl, 0) round 10px);
+  transition: clip-path .32s var(--mo), opacity .16s; }
+.act-pop.on { opacity: 1; clip-path: inset(0 0 0 0 round 10px); }
+.act-pop button { opacity: 0; transform: translateY(-4px); transition: opacity .2s, transform .25s var(--mo), background .15s; }
+.act-pop.on button { opacity: 1; transform: none; }
+.act-pop.on button:nth-child(2) { transition-delay: .05s, .05s, 0s; }
+.act-car { display: inline-block; transition: transform .3s var(--mo); }
+.act-menu.open .act-car { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .act-pop, .act-pop button, .act-car { transition: none; } }
+/* 12 중간에 되돌리기 — 출처 상자·판정 설명은 높이 전환(grid-rows)으로: 도중에 다시 누르면 그 자리에서 되돌아간다 */
+.mo-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .4s var(--mo), opacity .25s; }
+.mo-fold.open { grid-template-rows: 1fr; opacity: 1; }
+.mo-fold > div { overflow: hidden; min-height: 0; }
+.vd-foot-wrap .vd-foot-f { flex-basis: 100%; }
+.at-srcf .at-srcbox { margin: 0; }
+.at-srcf { margin-top: -12px; }   /* 닫혀 있을 땐 카드 gap 한 칸을 되돌린다 */
+.at-srcf.open { margin-top: 0; }
+.at-srcf { transition: grid-template-rows .4s var(--mo), opacity .25s, margin .4s var(--mo); }
+/* 07 「!」 → ✕ — 느낌표 두 획이 돌아 엑스가 된다 */
+.at-ix { position: relative; width: 100%; height: 100%; display: block; }
+.at-ix i { position: absolute; left: 50%; top: 50%; width: 2px; border-radius: 2px; background: currentColor; transition: transform .3s var(--mo), height .3s var(--mo); }
+.at-ix i:nth-child(1) { height: 7px; transform: translate(-50%, -78%); }
+.at-ix i:nth-child(2) { height: 2px; transform: translate(-50%, 160%); }
+[aria-expanded="true"] > .at-ix i:nth-child(1) { height: 10px; transform: translate(-50%, -50%) rotate(45deg); }
+[aria-expanded="true"] > .at-ix i:nth-child(2) { height: 10px; transform: translate(-50%, -50%) rotate(-45deg); }
+@media print { .mo-fold { display: none; } .mo-fold.open { display: block; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mo-fold, .at-ix i { transition: none; } }
+/* 10 정렬 이동 — 순위가 오른 줄은 잠깐 옅게 물든다 */
+tr[data-flip] > td { transition: background .9s; }
+tr.mo-up > td { background: var(--accent-soft); }
+/* 04 카드 펼치기 — 고른 후보 카드가 조회 머리말로 이어진다 */
+.cand.cand-sel { cursor: default; background: var(--accent-soft); border-color: var(--accent); margin-bottom: 14px; position: relative; }
+.cand.cand-sel:hover { background: var(--accent-soft); }
+.cand-load { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; font-weight: 700; color: var(--accent); }
+.cand-load i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: candSpin .8s linear infinite; }
+@keyframes candSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cand-load i { animation-duration: 2s; } }
+@media print { .cand-sel { display: none; } }
+.sv-toast.undo { width: min(440px, calc(100vw - 32px)); }
+.sv-toast.undo > span { flex: 1; }

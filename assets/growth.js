@@ -177,7 +177,7 @@ function grHtml(st) {
     ].join('');
     const pay = `${grWon(r.a[L] / 0.09)}${r.payRate != null ? `<small>${grPct(r.payRate)}</small>` : ''}`;
     const open = st.open === key;
-    h += `<tr class="gr-row${open ? ' open' : ''}" data-gr-row="${esc(key)}" tabindex="0" aria-expanded="${open}" style="--i:${Math.min(i, 12)}"><td class="n">${i + 1}</td><td><b>${esc(r.nm)}</b>${badges ? `<div class="gr-bs">${badges}</div>` : ''}</td>`
+    h += `<tr class="gr-row${open ? ' open' : ''}" data-gr-row="${esc(key)}" data-flip="${esc(key)}" tabindex="0" aria-expanded="${open}" style="--i:${Math.min(i, 12)}"><td class="n">${i + 1}</td><td><b>${esc(r.nm)}</b>${badges ? `<div class="gr-bs">${badges}</div>` : ''}</td>`
       + `<td>${esc(grRegion(r.addr))}</td><td>${grSpark(r.s, B)}</td><td class="n">${r.base.toLocaleString()} → <b>${r.cur.toLocaleString()}</b></td>`
       + `<td class="n up">+${r.net.toLocaleString()}<small>${grPct(r.rate)}</small></td><td class="n">${pay}</td>`
       + `<td class="mk-acts"><button type="button" class="nb-btn sm" data-gr-go="${esc(r.mfdsName || r.nm)}">사전검증</button>`
@@ -252,7 +252,7 @@ function scHtml(st) {
   if (!all.length) return h + '<div class="gr-empty">조건에 맞는 업체가 없습니다.</div>';
   h += `<div class="gr-tw"><table class="gr-tbl sc-tbl${st.anim ? ' anim' : ''}"><thead><tr><th>#</th><th>업체</th><th class="n">점수</th><th>선행 신호 <small>커질 준비</small></th><th>동행 신호 <small>지금 커지는 중</small></th><th></th></tr></thead><tbody>`;
   all.slice(0, SC.SHOW).forEach((r, i) => {
-    h += `<tr style="--i:${Math.min(i, 12)}"><td class="n">${i + 1}</td><td><b>${esc(r.n)}</b><small class="sc-sub">${esc(grRegion(r.a))}${r.p ? ` · 허가 ${esc(r.p.slice(0, 7))}` : ''}</small></td>`
+    h += `<tr data-flip="${esc(r.id || r.n)}" style="--i:${Math.min(i, 12)}"><td class="n">${i + 1}</td><td><b>${esc(r.n)}</b><small class="sc-sub">${esc(grRegion(r.a))}${r.p ? ` · 허가 ${esc(r.p.slice(0, 7))}` : ''}</small></td>`
       + `<td class="n sc-score"><b>${r.score}</b>${scBar(r)}<small>${r.lead} + ${r.co}</small></td>`
       + `<td class="sc-sigs">${scSigs(r, 'lead')}</td><td class="sc-sigs">${scSigs(r, 'co')}</td>`
       + `<td class="mk-acts"><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}">사전검증</button>`
@@ -509,6 +509,27 @@ function grBindHover(box) {
   box.addEventListener('pointerleave', () => { tip.hidden = true; box.querySelectorAll('.gr-cross').forEach((c) => c.setAttribute('visibility', 'hidden')); });
 }
 
+// 10 정렬 이동 — 다시 그리기 전후 각 줄([data-flip])의 위치를 재서, 원래 자리에서 새 자리로 미끄러지게 한다(FLIP).
+// 새로 나타난 줄은 살짝 떠오르고, 순위가 오른 줄은 잠깐 표시한다. 움직임 줄이기면 그냥 다시 그린다.
+function moFlip(box, render) {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const before = new Map();
+  if (!reduce) box.querySelectorAll('[data-flip]').forEach((x, i) => { before.set(x.dataset.flip, { top: x.getBoundingClientRect().top, i }); });
+  render();
+  if (reduce || !before.size) return;
+  let n = 0;
+  box.querySelectorAll('[data-flip]').forEach((x, i) => {
+    if (n > 80) return;
+    const b = before.get(x.dataset.flip);
+    if (!b) { x.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: 120, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'backwards' }); n++; return; }
+    const dy = b.top - x.getBoundingClientRect().top;
+    if (Math.abs(dy) < 1) return;
+    x.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: Math.min(560, 320 + Math.abs(dy) * 0.15), easing: 'cubic-bezier(.3,.7,.2,1)' });
+    if (i < b.i) { x.classList.add('mo-up'); setTimeout(() => x.classList.remove('mo-up'), 1200); }
+    n++;
+  });
+}
+
 function mountGrowth() {
   const box = document.getElementById('growth');
   if (!box) return;
@@ -523,12 +544,12 @@ function mountGrowth() {
   if (window.ResizeObserver) new ResizeObserver(() => { if (Math.abs(box.clientWidth - lastW) < 24) return; lastW = box.clientWidth; clearTimeout(rt); rt = setTimeout(() => { if (growthState.data) paint(); }, 150); }).observe(box);
   box.addEventListener('click', (e) => {
     const p = e.target.closest('[data-gr-period]'); if (p) { growthState.period = p.dataset.grPeriod; growthState.open = null; growthState.anim = true; paint(); return; }
-    const s = e.target.closest('[data-gr-sort]'); if (s) { growthState.sort = s.dataset.grSort; growthState.anim = true; paint(); return; }
+    const s = e.target.closest('[data-gr-sort]'); if (s) { growthState.sort = s.dataset.grSort; growthState.open = null; moFlip(box, paint); return; }
     const sv = e.target.closest('[data-gr-save]');
     if (sv) { const r = grSv.get(sv.dataset.grSave); if (r) svToggleFirm(r, r.from).catch((er) => svToast(`저장하지 못했습니다 — ${er.message}`)); return; }
-    const sm = e.target.closest('[data-sc-min]'); if (sm) { growthState.scMin = Number(sm.dataset.scMin); growthState.anim = true; paint(); return; }
+    const sm = e.target.closest('[data-sc-min]'); if (sm) { growthState.scMin = Number(sm.dataset.scMin); moFlip(box, paint); return; }
     if (e.target.closest('[data-sc-print]')) { scPrint(); return; }
-    if (e.target.closest('[data-sc-lead]')) { growthState.scLead = !growthState.scLead; growthState.anim = true; paint(); return; }
+    if (e.target.closest('[data-sc-lead]')) { growthState.scLead = !growthState.scLead; moFlip(box, paint); return; }
     const nm = e.target.closest('[data-nh-months]'); if (nm) { nhState.months = Number(nm.dataset.nhMonths); paint(); return; }
     if (e.target.closest('[data-nh-refresh]')) { nhRun(true); paint(); return; }
     const g = e.target.closest('[data-gr-go]');
@@ -818,7 +839,7 @@ function mkHtml(st) {
     h += `<div class="gr-empty">${st.view === 'add' ? '지난 조회 이후 명단에 새로 들어온 업체가 없습니다.' : '조건에 맞는 업체가 없습니다.'}</div>`;
   } else {
     h += `<table class="mk-tbl${st.anim ? ' anim' : ''}"><thead><tr><th>허가일</th><th>업체</th><th class="mk-addr">소재지</th><th>확인된 정보</th><th></th></tr></thead><tbody>`
-      + rows.slice(0, 80).map((r, i) => `<tr class="mk-r" style="--i:${Math.min(i, 12)}"><td class="mk-d">${esc(mkDay(r.p))}</td>`
+      + rows.slice(0, 80).map((r, i) => `<tr class="mk-r" data-flip="${esc(r.id || r.n)}" style="--i:${Math.min(i, 12)}"><td class="mk-d">${esc(mkDay(r.p))}</td>`
         + `<td><b class="mk-nm">${esc(r.n)}</b><small>${esc(grRegion(r.a) || r.a || '')}</small></td>`
         + `<td class="mk-addr">${esc(r.ad || r.a || '')}</td><td class="mk-bs">${mkBadges(r)}</td>`
         + `<td class="mk-acts"><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}" data-gr-bz="${esc(mkBzOf(r))}">사전검증</button>`
@@ -865,8 +886,8 @@ function mountMakers() {
     if (e.target.closest('[data-mk-live]')) { mkLiveScan(paint); return; }
     if (e.target.closest('[data-mk-ban]')) { mkState.banOff = true; paint(); return; }
     if (e.target.closest('[data-mk-loss]')) { mkState.lossHit = (mkState.data.removed || []).filter((r) => svKeys.has(svKey(r.n))).map((r) => r.n); paint(); return; }
-    const s = e.target.closest('[data-mk-sido]'); if (s) { mkState.sido = mkState.sido === s.dataset.mkSido ? null : s.dataset.mkSido; mkState.anim = true; paint(); return; }
-    if (e.target.closest('[data-mk-nps]')) { mkState.npsOnly = !mkState.npsOnly; mkState.anim = true; paint(); return; }
+    const s = e.target.closest('[data-mk-sido]'); if (s) { mkState.sido = mkState.sido === s.dataset.mkSido ? null : s.dataset.mkSido; moFlip(box, paint); return; }
+    if (e.target.closest('[data-mk-nps]')) { mkState.npsOnly = !mkState.npsOnly; moFlip(box, paint); return; }
     const sv = e.target.closest('[data-mk-save]');
     if (sv) { const r = [...((mkState.live && mkState.live.added) || []), ...(mkState.data.recent || [])].find((x) => x.id === sv.dataset.mkSave); if (r) svToggleFirm(r).catch((er) => svToast(`저장하지 못했습니다 — ${er.message}`)); return; }
     const g = e.target.closest('[data-gr-go]');

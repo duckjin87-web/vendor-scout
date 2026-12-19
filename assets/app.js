@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 281;
+const BUILD = 282;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -4744,8 +4744,21 @@ function renderCandidates(name, cands, source, similar) {
     };
     card.addEventListener('click', async () => {
       liveProgReset();
+      // 04 카드 펼치기 — 고른 카드가 사라지지 않고 그 자리에서 위로 올라가 조회 머리말이 된다(다른 후보는 걷힌다)
+      const r0 = card.getBoundingClientRect();
+      const head = card.cloneNode(true);
+      head.className = 'cand cand-sel'; head.setAttribute('aria-disabled', 'true'); head.tabIndex = -1;
+      head.insertAdjacentHTML('beforeend', '<div class="cand-load"><i></i>이 업체로 조회 중</div>');
       root.innerHTML = loadingHtml(`「${esc(c.corpNm || name)}」 나머지 카테고리 조회 중…`);
+      root.prepend(head);
       mountTrend(root);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches && head.animate) {
+        const r1 = head.getBoundingClientRect();
+        head.animate([{ transform: `translate(${r0.left - r1.left}px, ${r0.top - r1.top}px)`, width: `${r0.width}px` }, { transform: 'none', width: `${r1.width}px` }],
+          { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)' });
+        [...root.children].filter((x) => x !== head).forEach((x) => x.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 320, delay: 200, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'backwards' }));
+      }
       try { render(await (c.mfds ? finishLiveMfds(name, c) : finishLive(name, { ...c, _lookup: c._lookup }))); }
       catch (e) { root.innerHTML = `<div class="empty">조회 실패: ${esc(e.message)}</div>`; }
     });
@@ -6952,7 +6965,7 @@ function renderVerdict(report) {
     + `<div class="vd-verd">${esc(v.label)}${finRiskTag(report) ? `<small class="vd-risk">${esc(finRiskTag(report))}</small>` : (m.live ? '' : `<small class="vd-qwhy">${esc(Q.why)}</small>`)}`
     + `</div></div>`
     + `<div class="vd-title"><div class="vd-h2row"><h2>${esc(m.vendor_name || '')}</h2>`
-    + (m.live ? `<button type="button" class="sv-btn" data-act="save-firm" data-sv-key="${esc(svKey(m.vendor_name || ''))}" data-sv-kind="report">☆ 저장</button>` : '')
+    + (m.live ? `<button type="button" class="sv-btn" data-act="save-firm" data-sv-key="${esc(svKey(m.vendor_name || ''))}" data-sv-kind="report">☆ 저장</button><button type="button" class="sv-more" data-act="sv-list" tabindex="-1" aria-hidden="true">목록 보기</button>` : '')
     + `<div class="vd-contact" data-vd-contact>${contactHtml(report)}</div>`
     + `</div><div class="vd-sub">${esc(sector)}${region ? ` · ${esc(region)}` : ''}</div>`
     + (m.live && typeof bfOneLine === 'function' ? `<p class="vd-one">${esc(bfOneLine(report, Q))}</p>` : '')
@@ -7083,15 +7096,15 @@ function renderVerdict(report) {
         + `<button type="button" class="nb-btn sm" data-act="site-area" data-addr="${esc(x.addr)}">면적·로드뷰</button></span></li>`).join('')
       + '</ol></div>';
   }
-  html += `<div class="vd-foot-wrap"><button type="button" class="at-i vd-foot-i" data-act="vd-foot" aria-expanded="false" aria-label="판정 기준 설명 보기">!</button><div class="vd-foot" hidden>종합판정은 <b>공식 자료로 확인된 사실</b>(제조업 허가·영업 상태·CGMP·회수·재무)로 정합니다 — `
+  html += `<div class="vd-foot-wrap"><button type="button" class="at-i vd-foot-i" data-act="vd-foot" aria-expanded="false" aria-label="판정 기준 설명 보기"><span class="at-ix" aria-hidden="true"><i></i><i></i></span></button><div class="mo-fold vd-foot-f"><div><div class="vd-foot">종합판정은 <b>공식 자료로 확인된 사실</b>(제조업 허가·영업 상태·CGMP·회수·재무)로 정합니다 — `
     + `A는 CGMP 적합에 위험 신호가 없는 곳, C는 최근 회수·자본잠식 같은 중대 위험이 있는 곳입니다. `
     + `항목마다 붙는 점(●●● ~ ○○○)은 <b>그 값을 어디서 얻었고 얼마나 믿을 수 있는지</b>이고, 판정에는 쓰지 않습니다.`
     + (revF && revF.grade === 'C' ? ` <em>* 매출은 공시가 아닌 외부 기업정보 참고값입니다.</em>` : '')
-    + `</div></div>`;
+    + `</div></div></div></div>`;
   box.innerHTML = html;
   // 판정 기준 설명은 「!」를 눌러야 보인다
   const fi = box.querySelector('[data-act="vd-foot"]');
-  if (fi) fi.addEventListener('click', () => { const f = box.querySelector('.vd-foot'); f.hidden = !f.hidden; fi.setAttribute('aria-expanded', String(!f.hidden)); });
+  if (fi) fi.addEventListener('click', () => { const f = box.querySelector('.vd-foot-f'); const o = f.classList.toggle('open'); fi.setAttribute('aria-expanded', String(o)); });
   box.querySelector('[data-act="verdict-why"]').addEventListener('click', () => openVerdictWhy(report));
   const sitesBtn = box.querySelector('[data-act="mk-sites"]');
   if (sitesBtn) {
@@ -7119,6 +7132,8 @@ function renderVerdict(report) {
   if (svb) {
     svPaintBtn(svb);
     svb.addEventListener('click', () => { svSaveReport(report).catch((e) => svToast(`저장하지 못했습니다 — ${e.message}`)); });
+    const svm = box.querySelector('[data-act="sv-list"]');
+    if (svm) svm.addEventListener('click', () => svOpenList());
   }
   return box;
 }
@@ -8254,8 +8269,8 @@ function renderAreaTab(report) {
     if (!part || !part.html) return '';
     const src = part.src || [], open = ui.src.has(id);
     return `<section class="at-cat at-cat-${id}" data-cat="${id}"><div class="at-cath"><h3>${title}</h3>${part.badge || ''}`
-      + (src.length ? `<button type="button" class="at-i" data-src="${id}" aria-expanded="${open}" aria-label="${title} 출처·설명 보기">!</button>` : '') + '</div>'
-      + (src.length ? `<div class="at-srcbox"${open ? '' : ' hidden'}><b>출처 · 설명</b><ul>${src.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : '')
+      + (src.length ? `<button type="button" class="at-i" data-src="${id}" aria-expanded="${open}" aria-label="${title} 출처·설명 보기"><span class="at-ix" aria-hidden="true"><i></i><i></i></span></button>` : '') + '</div>'
+      + (src.length ? `<div class="mo-fold at-srcf${open ? ' open' : ''}"><div><div class="at-srcbox"><b>출처 · 설명</b><ul>${src.map((x) => `<li>${x}</li>`).join('')}</ul></div></div></div>` : '')
       + `<div class="at-catb">${part.html}</div></section>`;
   };
   const paint = () => {
@@ -8392,9 +8407,9 @@ function renderAreaTab(report) {
     }
     const sb = e.target.closest('[data-src]');
     if (sb) {
-      const id = sb.dataset.src, box = sb.closest('.at-cat').querySelector('.at-srcbox');
+      const id = sb.dataset.src, box = sb.closest('.at-cat').querySelector('.at-srcf');
       if (ui.src.has(id)) ui.src.delete(id); else ui.src.add(id);
-      if (box) box.hidden = !ui.src.has(id);
+      if (box) box.classList.toggle('open', ui.src.has(id));
       sb.setAttribute('aria-expanded', String(ui.src.has(id)));
       return;
     }
@@ -8500,6 +8515,30 @@ const foldGet = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) |
 // 확인사항 목록은 길어서 펴 둔 채로 시작하면 아래 자료가 전부 화면 밖으로 밀린다.
 // 이 구역만은 펼침 상태를 기억하지 않고 항상 접은 채로 연다.
 const FOLD_ALWAYS_SHUT = new Set(['check']);
+// 12 중간에 되돌리기 — <details>를 높이 전환으로 여닫는다. 여닫는 도중에 다시 누르면 지금 높이에서 바로 반대로 돌아간다
+// (예전엔 애니메이션을 끊고 끝 상태로 튀었다가 다시 시작해, 빠르게 두 번 누르면 툭 끊겼다)
+function moDetailsToggle(d, sm, e) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !d.animate) return false;
+  e.preventDefault();
+  const h0 = d.getBoundingClientRect().height;          // 진행 중인 애니메이션 높이 그대로
+  const opening = !(d._anim ? d._dir : d.open);
+  if (d._anim) { const a0 = d._anim; d._anim = null; a0.cancel(); }
+  d.open = true; d.classList.toggle('closing', !opening);
+  const hFull = d.getBoundingClientRect().height;
+  const hSum = sm.offsetHeight + (d.offsetHeight - d.clientHeight);
+  const h1 = opening ? hFull : hSum;
+  d.style.overflow = 'hidden';
+  const a = d.animate([{ height: `${h0}px` }, { height: `${h1}px` }], { duration: Math.min(420, 200 + Math.abs(h1 - h0) * 0.12), easing: 'cubic-bezier(.3, .7, .2, 1)' });
+  d._anim = a; d._dir = opening;
+  a.onfinish = () => { if (d._anim !== a) return; d._anim = null; d.style.overflow = ''; d.classList.remove('closing'); d.open = opening; };
+  return true;
+}
+// 면적 탭 등의 작은 접기(근거 주소 · 필지·동별 내역 · 3D 자세히)도 같은 방식으로
+document.addEventListener('click', (e) => {
+  const sm = e.target.closest('details.at-cfold > summary, details.at-more > summary, details.s3-cov > summary');
+  if (!sm || e.target.closest('a, button, input, label')) return;
+  moDetailsToggle(sm.parentElement, sm, e);
+});
 function foldSec(id, title, sub, ...content) {
   const d = document.createElement('details');
   d.className = 'rsec'; d.dataset.fold = id;
@@ -8511,17 +8550,7 @@ function foldSec(id, title, sub, ...content) {
   // 펼침·접힘 — 높이가 부드럽게 열리고 닫힌다(움직임 줄이기·인쇄에서는 바로)
   sm.addEventListener('click', (e) => {
     if (e.target.closest('a, button, input, label')) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !d.animate) return;
-    e.preventDefault();
-    if (d._anim) { d._anim.cancel(); d._anim = null; }
-    const h0 = d.offsetHeight, opening = !d.open;
-    if (opening) d.open = true; else d.classList.add('closing');
-    const hSum = sm.offsetHeight + 2;
-    const h1 = opening ? d.offsetHeight : hSum;
-    d.style.overflow = 'hidden';
-    const a = d.animate([{ height: `${opening ? Math.min(h0, hSum) : h0}px` }, { height: `${h1}px` }], { duration: Math.min(420, 200 + Math.abs(h1 - h0) * 0.12), easing: 'cubic-bezier(.2, .8, .2, 1)' });
-    d._anim = a;
-    a.onfinish = a.oncancel = () => { d.style.overflow = ''; d.classList.remove('closing'); if (!opening && d._anim === a) d.open = false; if (d._anim === a) d._anim = null; };
+    moDetailsToggle(d, sm, e);
   });
   d.addEventListener('toggle', () => {
     if (FOLD_ALWAYS_SHUT.has(id)) return;
@@ -8575,21 +8604,35 @@ function render(report, opts = {}) {
   const actions = el('div', 'actions');
   // 내보내기 — 엑셀(CSV)이 기본, JSON은 메뉴 안으로
   const dlBtn = el('div', 'act-menu');
-  dlBtn.innerHTML = '<button type="button" class="act" aria-haspopup="menu" aria-expanded="false">내보내기 ▾</button>'
+  dlBtn.innerHTML = '<button type="button" class="act" aria-haspopup="menu" aria-expanded="false">내보내기 <span class="act-car">▾</span></button>'
     + '<div class="act-pop" role="menu" hidden><button type="button" role="menuitem" data-x="csv">엑셀(CSV) — 항목·리스크·확인사항·근거 링크</button><button type="button" role="menuitem" data-x="json">JSON 원본</button></div>';
   {
     const tg = dlBtn.querySelector('.act'), pop = dlBtn.querySelector('.act-pop');
     // 탭 줄이 가로 스크롤(overflow)이라 그 안에서 펼치면 잘린다 — 화면 기준(fixed)으로 버튼 바로 아래에 띄운다
+    // 버튼 자리에서 메뉴가 펼쳐진다(clip-path 전환 — 여닫는 도중에 다시 눌러도 그 자리에서 되돌아간다)
+    let open = false;
     const set = (o) => {
-      pop.hidden = !o; tg.setAttribute('aria-expanded', String(o));
+      if (o === open) return;
+      open = o; tg.setAttribute('aria-expanded', String(o)); dlBtn.classList.toggle('open', o);
       if (o) {
+        pop.hidden = false;
         const r = tg.getBoundingClientRect(), w = pop.offsetWidth;
+        const left = Math.round(Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8));
         pop.style.top = `${Math.round(r.bottom + 6)}px`;
-        pop.style.left = `${Math.round(Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8))}px`;
+        pop.style.left = `${left}px`;
+        // 닫힌 모양 = 버튼 바로 밑 한 줄 크기
+        pop.style.setProperty('--cl', `${Math.max(0, r.left - left)}px`);
+        pop.style.setProperty('--cr', `${Math.max(0, left + w - r.right)}px`);
+        void pop.offsetWidth; pop.classList.add('on');
+      } else {
+        pop.classList.remove('on');
+        const fin = () => { if (!open) pop.hidden = true; };
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) fin(); else setTimeout(fin, 320);
       }
     };
     window.addEventListener('scroll', () => { if (!pop.hidden) set(false); }, { passive: true });
-    tg.addEventListener('click', (e) => { e.stopPropagation(); set(pop.hidden); });
+    tg.addEventListener('click', (e) => { e.stopPropagation(); set(!open); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) { set(false); tg.focus(); } });
     pop.addEventListener('click', (e) => { const b = e.target.closest('[data-x]'); if (!b) return; set(false); if (b.dataset.x === 'csv') downloadCSV(report); else downloadJSON(); });
     document.addEventListener('click', (e) => { if (!dlBtn.contains(e.target)) set(false); });
   }
@@ -9373,15 +9416,28 @@ function svPaintBtn(b) {
   const on = svKeys.has(b.dataset.svKey);
   b.classList.toggle('on', on);
   if (b.dataset.svKind === 'report') {
-    b.textContent = on ? '★ 저장됨' : '☆ 저장';
+    // 별이 채워지며 돌고(아이콘 변신), 옆에 「목록 보기」가 펼쳐진다(펼쳐지는 버튼)
+    const was = b.dataset.svOn === '1';
+    b.innerHTML = '<svg class="sv-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>'
+      + `<span>${on ? '저장됨' : '저장'}</span>`;
+    b.dataset.svOn = on ? '1' : '';
+    if (on && !was && b.isConnected && b.dataset.svPainted) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+    b.dataset.svPainted = '1';
+    const more = b.nextElementSibling && b.nextElementSibling.classList.contains('sv-more') ? b.nextElementSibling : null;
+    if (more) { more.classList.toggle('on', on); more.tabIndex = on ? 0 : -1; more.setAttribute('aria-hidden', String(!on)); }
     b.title = on ? '누르면 지금 보고 있는 조회 결과로 저장본을 바꿉니다' : '이 조회 결과를 저장 — 상단 「저장업체」에서 다시 볼 수 있습니다';
   }
 }
-function svToast(t) {
+// 알림 — undo를 주면 5초 동안 「되돌리기」 버튼을 함께 띄운다(확인 창 대신 지우고 되살리기)
+function svToast(t, undo) {
   let x = document.getElementById('svToast');
   if (!x) { x = el('div', 'sv-toast'); x.id = 'svToast'; x.setAttribute('role', 'status'); document.body.appendChild(x); }
-  x.textContent = t; x.classList.add('on');
-  clearTimeout(x._t); x._t = setTimeout(() => x.classList.remove('on'), 2600);
+  x.innerHTML = `<span>${esc(t)}</span>${undo ? '<button type="button" class="sv-undo">되돌리기</button><i class="sv-drain"></i>' : ''}`;
+  x.classList.toggle('undo', !!undo);
+  x.classList.remove('on'); void x.offsetWidth; x.classList.add('on');
+  const close = () => { x.classList.remove('on'); x.classList.remove('undo'); };
+  if (undo) x.querySelector('.sv-undo').addEventListener('click', () => { clearTimeout(x._t); close(); Promise.resolve(undo()).catch((e) => svToast(`되돌리지 못했습니다 — ${e.message}`)); });
+  clearTimeout(x._t); x._t = setTimeout(close, undo ? 5000 : 2600);
 }
 const svRegion = (a) => (String(a || '').match(/^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충청북|충청남|충북|충남|전라북|전라남|전북|전남|경상북|경상남|경북|경남|제주)[가-힣]*\s*([가-힣]+(?:시|군|구))?/) || [''])[0];
 // 리포트 저장(같은 업체면 지금 결과로 바꿔 쓴다)
@@ -9402,8 +9458,9 @@ async function svToggleFirm(r, from = '제조업 등록 현황') {
   const key = svKey(r.n);
   if (svKeys.has(key)) {
     const old = await svGet(key).catch(() => null);
-    if (old && old.report && !confirm(`「${r.n}」의 저장된 조회 결과도 함께 지웁니다. 저장을 해제할까요?`)) return;
-    await svDel(key); svToast(`「${r.n}」 저장을 해제했습니다`); return;
+    await svDel(key);
+    svToast(`「${r.n}」 저장을 해제했습니다${old && old.report ? ' — 저장된 조회 결과도 지웠습니다' : ''}`, old ? () => svPut(old) : null);
+    return;
   }
   const now = new Date().toISOString();
   await svPut({ key, name: r.n, savedAt: now, updatedAt: now, region: svRegion(r.ad || r.a) || r.a || '', grade: null, report: null,
@@ -9486,9 +9543,21 @@ async function svOpenList() {
     if (l) { const q = $('#q'); if (q) q.value = l.dataset.svLook; const bz = $('#bno'); if (bz) bz.value = ''; lookup(l.dataset.svLook, ''); return; }
     const d = e.target.closest('[data-sv-del]');
     if (d) {
-      const r = list.find((x) => x.key === d.dataset.svDel);
-      if (!r || !confirm(`「${r.name}」을(를) 저장 목록에서 지울까요?${r.report ? ' 저장된 조회 결과도 함께 지워집니다.' : ''}`)) return;
-      await svDel(r.key); list = list.filter((x) => x.key !== r.key); paint();
+      const i = list.findIndex((x) => x.key === d.dataset.svDel), r = list[i];
+      if (!r) return;
+      // 확인 창 없이 바로 지우고 5초 동안 되돌리기 — 줄은 접히며 사라진다
+      const row = d.closest('.svl-row');
+      await svDel(r.key);
+      const done = () => { list = list.filter((x) => x.key !== r.key); paint(); };
+      if (row && !matchMedia('(prefers-reduced-motion: reduce)').matches) { row.style.height = `${row.offsetHeight}px`; void row.offsetHeight; row.classList.add('gone'); setTimeout(done, 300); } else done();
+      svToast(`「${r.name}」을(를) 지웠습니다${r.report ? ' — 저장된 조회 결과 포함' : ''}`, async () => {
+        await svPut(r);
+        if (!list.some((x) => x.key === r.key)) list.splice(Math.min(i, list.length), 0, r);
+        paint();
+        const back = box.querySelector(`[data-sv-del="${CSS.escape(r.key)}"]`);
+        const br = back && back.closest('.svl-row');
+        if (br && br.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) br.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)' });
+      });
     }
   });
   root.innerHTML = ''; root.appendChild(box);
