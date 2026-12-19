@@ -3381,3 +3381,22 @@ button > .ic:only-child, .vwhy-x .ic, .vc-edit .ic, .vc-del .ic, .rv-mini-btn .i
 /* 검정 채움 버튼은 보조 버튼으로 — 화면의 채움 버튼은 조회 하나만 */
 .nb-btn.dark { background-color: var(--panel-2); color: var(--text); border-color: var(--border); }
 .nb-btn.dark:hover { background-color: var(--panel); }
+
+/* 급성장 머리 — 「최신 자료 확인」을 집계 시각 각주와 한 줄로(왼쪽 각주 · 오른쪽 버튼).
+   예전엔 줄이 바뀌면 오른쪽 정렬 칸이 왼쪽에 좁게 남아 가운데에 몰려 보였다. */
+.gr-head .gr-req { flex: 1 1 100%; max-width: none; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.gr-head .gr-req small { order: -1; flex: 1 1 240px; text-align: left; font-variant-numeric: tabular-nums; }
+.gr-head .gr-req small::before { content: '— '; }
+.gr-head .gr-reqmsg { flex: 1 1 100%; text-align: left; }
+
+/* 켜진 칸 — 검정 채움 대신 강조색 옅은 면 + 강조색 글자 */
+.gr-seg button[aria-selected="true"], .s3-ctl .nb-btn[aria-pressed="true"], .ex-tabs button[aria-pressed="true"] {
+  background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.gr-seg button small { font-weight: 400; }
+.nb-btn.dark:hover { filter: none; }
+
+/* 월별 신규 허가 — 지난 달들은 회색 계단, 마지막으로 다 찬 달만 강조색(볼 곳 하나) */
+.mk-bars rect { fill: color-mix(in srgb, var(--muted) 45%, var(--panel)); }
+.mk-bars rect:nth-last-of-type(2) { fill: var(--accent); }
+.mk-bars rect.cur { fill: transparent; stroke: var(--faint); stroke-dasharray: 3 2; }

@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 283;
+const BUILD = 284;
 // 선 아이콘 한 벌(lucide 모양, 24 격자 · 선 1.5) — 이모지 대신 쓴다. 색은 글자색을 따른다.
 const IC_P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
