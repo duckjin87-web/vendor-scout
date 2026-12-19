@@ -10,7 +10,32 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 282;
+const BUILD = 283;
+// 선 아이콘 한 벌(lucide 모양, 24 격자 · 선 1.5) — 이모지 대신 쓴다. 색은 글자색을 따른다.
+const IC_P = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  tri: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+  star: '<path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
+  dash: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  plug: '<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  clip: '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
+  bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4"/>',
+  bank: '<path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l9 5H3z"/>',
+  signal: '<path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  pencil: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+  locate: '<circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="1.5"/>',
+  sq: '<rect x="3" y="3" width="18" height="18" rx="3"/>',
+  sqck: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/>',
+};
+const ic = (n, cls) => `<svg class="ic${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true">${IC_P[n] || ''}</svg>`;
+// 자료 문장 속 표식(★ 핵심 · ⚠ 경고)을 화면에서는 아이콘으로 — 원문 표식은 자료·인쇄용으로 그대로 둔다
+const noteMark = (s) => esc(s).replace(/^\s*★\s*/, '').replace(/⚠️?\s*/g, ic('tri', 'ic-w'));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 오류값을 사람이 읽을 수 있는 문자열로 — 오류는 문자열일 수도, Error일 수도,
@@ -4783,7 +4808,7 @@ function setProxyUI() {
   if (!btn) return;
   const on = isConnected();
   // 연결된 상태는 작은 점 하나로 — 일반 사용자에게 '프록시'라는 말은 의미가 없다
-  btn.innerHTML = on ? '<i class="pdot" aria-hidden="true"></i>실데이터' : '실데이터 연결';
+  btn.innerHTML = on ? '<i class="pdot" aria-hidden="true"></i>실데이터' : ic('plug') + '실데이터 연결';
   btn.title = on ? '공공데이터 실시간 조회 연결됨 (눌러서 설정 변경)' : '공공데이터 실시간 조회를 연결합니다 — 연결 전에는 예시 데이터만 보입니다';
   btn.classList.toggle('on', on);
 }
@@ -4810,7 +4835,7 @@ function isCgmpField(fld) {
 // 체크리스트 값 렌더 (품질인증 / PLT 거래여부) — ☑/☐ 칩
 function checklistHtml(list) {
   return '<span class="cklist">' + list.map((c) =>
-    `<span class="ck ${c.ok ? 'on' : 'off'}">${c.ok ? '☑' : '☐'} ${esc(c.label)}</span>`).join('') + '</span>';
+    `<span class="ck ${c.ok ? 'on' : 'off'}">${ic(c.ok ? 'sqck' : 'sq')}${esc(c.label)}</span>`).join('') + '</span>';
 }
 
 // 3열 압축 행: [등급+항목] | [값] | [출처(우측 소형)]
@@ -4846,7 +4871,7 @@ function fieldRow(fld) {
   k.insertAdjacentHTML('beforeend', relDots(fld.grade));
   row.appendChild(k);
 
-  const stale = fld.fresh === false ? ' <span class="stale">⚠기간초과</span>' : '';
+  const stale = fld.fresh === false ? ' <span class="stale">' + ic('tri') + '기간초과</span>' : '';
   // 설명은 예전에 title 툴팁이었다. 네 문장짜리 주석이 마우스만 올려도 화면을 덮었고,
   // 휴대폰에서는 아예 볼 방법이 없었다. 눌러서 펴는 방식으로 바꾼다.
   // 출처·기준일·설명은 「!」 안으로 — 화면에서는 값만 보이게 줄인다(인쇄에는 출처 열이 그대로 나간다)
@@ -4867,7 +4892,7 @@ function fieldRow(fld) {
   row.appendChild(el('div', 'v' + (isGap && !fld.checklist && !pending ? ' gap' : ''), valHtml));
   // 판단을 바꾸는 경고(⚠ 문장)는 「!」 안에 숨기지 않고 값 아래에 바로 보인다
   const warns = !pending && !isGap ? (String(fld.note || '').match(/⚠[^⚠★※▣]*?(?:[.。](?=\s|$)|$)/g) || []).map((x) => x.trim()).filter(Boolean) : [];
-  if (warns.length) row.appendChild(el('div', 'fwarn', warns.map((w) => `<p>${esc(w)}</p>`).join('')));
+  if (warns.length) row.appendChild(el('div', 'fwarn', warns.map((w) => `<p>${noteMark(w)}</p>`).join('')));
 
   const src = el('div', 'src');
   src.innerHTML = esc(fld.source || '—') + (fld.as_of ? `<br><span class="asof">${esc(fld.as_of)}</span>` : '');
@@ -4889,7 +4914,7 @@ function fieldRow(fld) {
   }
   if (hasInfo && !pending) {
     const srcLine = fld.source ? `<p class="fsrc">출처 <b>${esc(fld.source)}</b>${fld.as_of ? ` · 기준 ${esc(fld.as_of)}` : ''}</p>` : '';
-    const nt = el('div', 'fnote', srcLine + noteLines(fld.note).map((s) => `<p>${esc(s)}</p>`).join(''));
+    const nt = el('div', 'fnote', srcLine + noteLines(fld.note).map((s) => `<p>${noteMark(s)}</p>`).join(''));
     nt.hidden = true;
     row.appendChild(nt);
     row.querySelector('.ninfo').addEventListener('click', (e) => {
@@ -5053,7 +5078,7 @@ function workforceBlock(report) {
       + W.sites.map((x) => {
         const [cls, lab] = WF_ROLE[x.role] || ['', ''];
         const gi = x.gy && x.gy.ind, si = x.sj && x.sj.ind;
-        return `<tr class="${x.atSite ? 'main' : ''}"><td>${x.atSite ? `<b>${esc(x.name)}</b>` : esc(x.name)}<br><span class="xtag ${cls}">${esc(lab)}</span>${x.atSite ? '<span class="xtag t-ok">제조소와 같은 주소 ✓</span>' : ''}</td>`
+        return `<tr class="${x.atSite ? 'main' : ''}"><td>${x.atSite ? `<b>${esc(x.name)}</b>` : esc(x.name)}<br><span class="xtag ${cls}">${esc(lab)}</span>${x.atSite ? '<span class="xtag t-ok">제조소와 같은 주소</span>' : ''}</td>`
           + `<td class="hide-m">${esc(x.addr)}</td><td class="hide-m">${esc(gi || si || '—')}${gi && si && gi !== si ? `<small>${esc(si)}</small>` : ''}</td>`
           + `<td class="n hide-m">${x.gy ? n(x.gy.cnt) : '—'}</td><td class="n">${x.sj ? n(x.sj.cnt) : '—'}</td>`
           // 본점에 전사를 몰아 신고한 값은 숫자를 적되 이 사업장 몫이 아님을 밝힌다
@@ -5209,7 +5234,7 @@ function airSecHtml(M) {
   h += '<div class="xt-wrap"><table class="xt"><thead><tr><th>신고 사업장</th><th class="hide-m">주소</th><th>업태 · 주생산품</th><th>종별</th><th>상태</th><th class="n">가동</th><th class="hide-m">인허가</th></tr></thead><tbody>'
     + A.rows.map((r) => {
       const [cls, lab] = tagOf[r.tag] || ['', ''];
-      return `<tr class="${r.atSite ? 'main' : ''}"><td>${r.atSite ? `<b>${esc(r.name)}</b>` : esc(r.name)}<br><span class="xtag ${cls}">${esc(lab)}</span>${r.atSite ? '<span class="xtag t-ok">제조소 주소 일치 ✓</span>' : ''}</td>`
+      return `<tr class="${r.atSite ? 'main' : ''}"><td>${r.atSite ? `<b>${esc(r.name)}</b>` : esc(r.name)}<br><span class="xtag ${cls}">${esc(lab)}</span>${r.atSite ? '<span class="xtag t-ok">제조소 주소 일치</span>' : ''}</td>`
         + `<td class="hide-m">${esc(r.addr)}</td><td>${esc(r.biz || '—')}${r.product ? `<small>주생산품 ${esc(r.product)}</small>` : ''}</td><td>${esc(r.kind || '—')}</td>`
         + `<td><span class="xtag ${r.isClosed ? 't-bad' : 't-ok'}">${esc(r.status || '—')}</span>${r.closed ? `<small>${esc(r.closed)}</small>` : ''}</td>`
         + `<td class="n">${r.days ? `연 ${r.days}일` : '—'}${r.hours ? `<small>하루 ${r.hours}시간</small>` : ''}</td><td class="hide-m">${esc(r.permit || '—')}</td></tr>`;
@@ -5267,7 +5292,7 @@ function waterSecHtml(M) {
     + '</div>';
   if (W.rows.length) {
     h += '<div class="xt-wrap"><table class="xt"><thead><tr><th>사업장</th><th class="hide-m">주소</th><th>업종 구분</th><th class="hide-m">관할</th><th class="hide-m">기준일</th></tr></thead><tbody>'
-      + W.rows.map((r) => `<tr class="${r.atSite ? 'main' : ''}"><td>${r.atSite ? `<b>${esc(r.name)}</b>` : esc(r.name)}<br>${r.atSite ? '<span class="xtag t-ok">제조소 주소 일치 ✓</span>' : '<span class="xtag t-oth">같은 상호 · 다른 주소</span>'}</td>`
+      + W.rows.map((r) => `<tr class="${r.atSite ? 'main' : ''}"><td>${r.atSite ? `<b>${esc(r.name)}</b>` : esc(r.name)}<br>${r.atSite ? '<span class="xtag t-ok">제조소 주소 일치</span>' : '<span class="xtag t-oth">같은 상호 · 다른 주소</span>'}</td>`
         + `<td class="hide-m">${esc(r.addr)}</td><td>${esc(r.kind || '—')}</td><td class="hide-m">${esc(r.inst || '')}</td><td class="hide-m">${esc(r.ymd || '—')}</td></tr>`).join('')
       + '</tbody></table></div>';
   }
@@ -5486,7 +5511,7 @@ function evidenceCard(report) {
     pop.hidden = !open; b.setAttribute('aria-expanded', String(open));
   });
   document.addEventListener('click', (e) => { if (!box.contains(e.target)) box.querySelectorAll('.evc-pop').forEach((p) => { p.hidden = true; }); });
-  box.querySelector('[data-evc-csv]').addEventListener('click', (e) => { downloadCSV(report); const b = e.currentTarget, o = b.textContent; b.textContent = '받았습니다 ✓'; b.classList.add('is-done'); setTimeout(() => { b.textContent = o; b.classList.remove('is-done'); }, 1600); });
+  box.querySelector('[data-evc-csv]').addEventListener('click', (e) => { downloadCSV(report); const b = e.currentTarget, o = b.textContent; b.textContent = '받았습니다'; b.classList.add('is-done'); setTimeout(() => { b.textContent = o; b.classList.remove('is-done'); }, 1600); });
   box.querySelector('[data-evc-all]').addEventListener('click', () => { const t = document.querySelector('.rfold-bar'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   show('why');
   return box;
@@ -5654,7 +5679,7 @@ function openCompare(report) {
   };
   const paint = () => {
     dlg.innerHTML = '<div class="vwhy-in">'
-      + '<div class="vwhy-head"><h3 id="cmpTitle">업체 비교</h3><button type="button" class="vwhy-x" aria-label="닫기">✕</button></div>'
+      + '<div class="vwhy-head"><h3 id="cmpTitle">업체 비교</h3><button type="button" class="vwhy-x" aria-label="닫기">' + ic('x') + '</button></div>'
       + `<div class="cmp-pick">${all.length ? all.slice(0, 30).map((x) => `<label class="cmp-chip${pick.has(x.k) ? ' on' : ''}"><input type="checkbox" data-k="${esc(x.k)}"${pick.has(x.k) ? ' checked' : ''}>${esc(x.s.name)}</label>`).join('') : '<span class="cmp-empty">아직 조회 기록이 없습니다.</span>'}</div>`
       + table()
       + `<div class="cmp-foot"><small>최대 4곳 · 각 업체의 마지막 조회 기준</small><button type="button" class="nb-btn sm" data-cmp-csv${pick.size < 2 ? ' disabled' : ''}>엑셀로 받기</button></div></div>`;
@@ -5761,13 +5786,13 @@ function renderCheckWeb(report) {
   const hireDup = oemAll.length - oem.length;
   if (!timeline.length && !oem.length && !news.length && !excl.length) return null;
   // 관련 판정 근거 배지 — 왜 이 업체 자료로 봤는지
-  const relB = (w) => (w ? `<span class="rel-ev" title="관련 판정 근거">✓ ${esc(w)}</span>` : '');
+  const relB = (w) => (w ? `<span class="rel-ev" title="관련 판정 근거">${ic('check')}${esc(w)}</span>` : '');
 
   const box = el('div', 'chkbox chk-web');
   const downs = assess ? assess.downs : 0;
   let html = `<h3>최근 활동 · 웹 자료 <b>· 확인사항의 근거</b>` +
     `<span class="chk-sum ${downs ? 'on' : ''}">${downs ? `주의 신호 ${downs}건` : (timeline.length ? `신호 ${timeline.length}건` : `언급 ${oem.length + news.length}건`)}</span>` +
-    `<button type="button" class="chk-add" data-chkadd="1">➕ 체크리스트에 추가</button></h3>` +
+    `<button type="button" class="chk-add" data-chkadd="1">${ic('plus')}체크리스트에 추가</button></h3>` +
     `<div class="chk-note">네이버 뉴스·웹문서 중 <b>이 업체 자료로 확인된 것만</b> 보입니다 — 상호가 다른 상호의 일부가 아닌 자리에 나오고, `
     + `소재지${rc && rc.regions && rc.regions.length ? `(${esc(rc.regions.map(regionShort).join('·'))})` : ''}·대표자·사업자번호·홈페이지 중 하나가 함께 나와야 합니다`
     + `(네 글자 이상 상호는 화장품 문맥도 인정). 사실관계는 원문 확인 권장.</div>`;
@@ -6001,7 +6026,7 @@ function renderHiring(h) {
 
 // 홈페이지 추적 결과를 박스에 렌더 (검색중 → 결과 교체)
 function renderHomepageInto(box, hp) {
-  const chip = (m) => `<span class="hp-m">✓ ${esc(m)}</span>`;
+  const chip = (m) => `<span class="hp-m">${ic('check')}${esc(m)}</span>`;
   if (!hp) { box.innerHTML = '<h4>홈페이지 추적</h4><div class="hp-none">검색 실패 또는 프록시 미설정</div>'; return; }
   if (hp.err) { box.innerHTML = `<h4>홈페이지 추적</h4><div class="hp-none">검색 실패: ${esc(hp.err)}</div>`; return; }
   const p = hp.proposed;
@@ -6158,14 +6183,14 @@ function renderSiteDeepInto(box, state) {
   const hv = state.harvest;
   if (hv && (hv.thin || hv.webFallback)) {
     html += `<div class="sd-warnline">${hv.webFallback
-      ? '⚠ 페이지 본문이 적어(자바스크립트 렌더링·이미지 전용) <b>키워드에 한해</b> 웹 검색 결과를 보탰습니다. ' +
+      ? ic('tri') + '페이지 본문이 적어(자바스크립트 렌더링·이미지 전용) <b>키워드에 한해</b> 웹 검색 결과를 보탰습니다. ' +
         '인증·주소·사업장 등 <b>사실 항목은 홈페이지 본문에서만</b> 추출합니다.'
-      : '⚠ 페이지 본문이 적어 메타·이미지·임베드 데이터에서 보조 추출했습니다.'}</div>`;
+      : ic('tri') + '페이지 본문이 적어 메타·이미지·임베드 데이터에서 보조 추출했습니다.'}</div>`;
   }
   // 공식 API와 어긋나는 주장은 맨 위에 — 아래 목록만 보면 인증 보유로 오해한다
   if (state.conflicts && state.conflicts.length) {
     html += '<div class="sd-conflict">' + state.conflicts.map((c) =>
-      `<b>⚠ ${esc(c.label)} — 공식자료와 불일치</b><i>${esc(c.detail)}</i>`).join('') + '</div>';
+      `<b>${ic('tri')}${esc(c.label)} — 공식자료와 불일치</b><i>${esc(c.detail)}</i>`).join('') + '</div>';
   }
   // 수집 범위 — 몇 페이지를 봤는지 알아야 '없다'는 결과를 믿을 수 있다
   if (Array.isArray(state.pages) && state.pages.length) {
@@ -6231,7 +6256,7 @@ function renderSiteDeepInto(box, state) {
       for (const [grp, list] of Object.entries(byGrp)) {
         html += `<div class="sd-sec">${esc(grp)}</div><ul class="cert-list">` + list.map((c) =>
           `<li class="cert-${esc(c.level || 'own')}"><span class="cert-b">${esc(c.label)}</span>` +
-          (c.level && c.level !== 'own' ? `<span class="cert-lv">${esc({ conflict: '⚠ 공식자료와 불일치', mention: '언급만 확인', weak: '근거 약함' }[c.level] || c.level)}</span>` : '') +
+          (c.level && c.level !== 'own' ? `<span class="cert-lv">${esc({ conflict: '공식자료와 불일치', mention: '언급만 확인', weak: '근거 약함' }[c.level] || c.level)}</span>` : '') +
           (c.why ? `<i class="cert-why">${esc(c.why)}</i>` : '') +
           (c.evidence ? `<em>${esc(c.evidence)}${c.page ? ` <a href="${esc(c.page)}" target="_blank" rel="noopener">출처</a>` : ''}</em>` : '') + `</li>`).join('') + '</ul>';
       }
@@ -6344,7 +6369,7 @@ async function shareBasic(report, btn) {
   if (navigator.share) {
     try { await navigator.share({ title: S.title, text: S.text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  try { await navigator.clipboard.writeText(S.text); done('✓ 복사했습니다'); }
+  try { await navigator.clipboard.writeText(S.text); done('복사했습니다'); }
   catch { window.prompt('아래 내용을 복사해 공유하세요', S.text); }
 }
 function visitAddress(report) {
@@ -6965,7 +6990,7 @@ function renderVerdict(report) {
     + `<div class="vd-verd">${esc(v.label)}${finRiskTag(report) ? `<small class="vd-risk">${esc(finRiskTag(report))}</small>` : (m.live ? '' : `<small class="vd-qwhy">${esc(Q.why)}</small>`)}`
     + `</div></div>`
     + `<div class="vd-title"><div class="vd-h2row"><h2>${esc(m.vendor_name || '')}</h2>`
-    + (m.live ? `<button type="button" class="sv-btn" data-act="save-firm" data-sv-key="${esc(svKey(m.vendor_name || ''))}" data-sv-kind="report">☆ 저장</button><button type="button" class="sv-more" data-act="sv-list" tabindex="-1" aria-hidden="true">목록 보기</button>` : '')
+    + (m.live ? `<button type="button" class="sv-btn" data-act="save-firm" data-sv-key="${esc(svKey(m.vendor_name || ''))}" data-sv-kind="report">저장</button><button type="button" class="sv-more" data-act="sv-list" tabindex="-1" aria-hidden="true">목록 보기</button>` : '')
     + `<div class="vd-contact" data-vd-contact>${contactHtml(report)}</div>`
     + `</div><div class="vd-sub">${esc(sector)}${region ? ` · ${esc(region)}` : ''}</div>`
     + (m.live && typeof bfOneLine === 'function' ? `<p class="vd-one">${esc(bfOneLine(report, Q))}</p>` : '')
@@ -7003,7 +7028,8 @@ function renderVerdict(report) {
         + `<ol>${top.map((t) => { const tx = String(t.text || ''); const cut = tx.length > 90 ? `${tx.slice(0, 88).replace(/[\s·,]+$/, '')}…` : tx;
           return `<li title="${esc(tx)}"><span class="vd-todo-cat ${esc(t.pri)}">${esc(t.cat || '확인')}</span><span>${esc(cut)}</span></li>`; }).join('')}</ol>`
         // 카드는 결론 한 줄로 끝낸다 — 다 읽고 남는 인상이 '그래서 가도 되나'에 대한 답이어야 한다(피크엔드)
-        + `<p class="vd-concl"><svg class="vd-ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>${esc(conclusionOf(g, ups, its))}</p></div>`;
+        // 결론이 「못 정함·위험」이면 체크(괜찮다로 읽힌다) 대신 주의 표시
+        + `<p class="vd-concl${g === 'C' || g === 'D' ? ' warn' : ''}">${g === 'C' || g === 'D' ? ic('alert', 'vd-ck') : '<svg class="vd-ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>'}<span>${esc(conclusionOf(g, ups, its))}</span></p></div>`;
     }
   }
   // ── 기본 현황 ──
@@ -7165,7 +7191,7 @@ function contactHtml(report) {
   const item = (x, kind) => {
     if (!x) return '';
     const href = kind === 'tel' ? `tel:${x.v.replace(/\D/g, '')}` : `mailto:${x.v}`;
-    return `<a class="vc-${kind}" href="${esc(href)}"><span aria-hidden="true">${kind === 'tel' ? '☎' : '✉'}</span> ${esc(x.v)}</a><small>${esc(x.srcs.join('·'))}</small>`;
+    return `<a class="vc-${kind}" href="${esc(href)}">${ic(kind === 'tel' ? 'phone' : 'mail')}${esc(x.v)}</a><small>${esc(x.srcs.join('·'))}</small>`;
   };
   const parts = [item(c.tel, 'tel'), item(c.email, 'mail')].filter(Boolean);
   if (parts.length) return parts.join('<i class="vd-csep" aria-hidden="true">·</i>');
@@ -7183,7 +7209,7 @@ function openVerdictWhy(report) {
   const Q = qualityGrade(report);
   const g = Q.grade;
   const { ups, downs } = verdictReason(report);
-  const mark = (ok) => (ok === true ? '<b class="vq ok">✓</b>' : ok === false ? '<b class="vq bad">✕</b>' : '<b class="vq warn">!</b>');
+  const mark = (ok) => (ok === true ? `<b class="vq ok">${ic('check')}</b>` : ok === false ? `<b class="vq bad">${ic('x')}</b>` : '<b class="vq warn">!</b>');
   const sec = (kind, title, note) => {
     const rows = Q.checks.filter((c) => c.kind === kind);
     return `<section><h4>${title}${note ? ` <small>${note}</small>` : ''}</h4><ul class="vq-list">`
@@ -7200,7 +7226,7 @@ function openVerdictWhy(report) {
   dlg.setAttribute('aria-labelledby', 'vwhyTitle');
   dlg.innerHTML = `<div class="vwhy-in">`
     + `<div class="vwhy-head"><h3 id="vwhyTitle">종합판정 <b class="vw-g badge-${esc(g)}">${g === 'D' ? '검토불가' : esc(g)}</b> ${g === 'D' ? '' : esc(VERDICT[g].label)}</h3>`
-    + `<button type="button" class="vwhy-x" aria-label="닫기">✕</button></div>`
+    + `<button type="button" class="vwhy-x" aria-label="닫기">${ic('x')}</button></div>`
     + `<p class="vq-why">${esc(Q.why)}</p>`
     + `<section><h4>어떻게 정하나 <small>자료의 양이 아니라, 공식 기관 자료로 확인된 사실만 봅니다</small></h4>`
     + `<table class="vw-tbl"><thead><tr><th>판정</th><th>뜻</th><th>기준</th></tr></thead><tbody>${rules}</tbody></table>`
@@ -7213,7 +7239,7 @@ function openVerdictWhy(report) {
     + (ups.length ? `<div class="vw up"><i>확인됨</i><span>${ups.map(esc).join(' · ')}</span></div>` : '')
     + (downs.length ? `<div class="vw down"><i>확인필요</i><span>${downs.map(esc).join(' · ')}</span></div>` : '')
     + `</section>`
-    + `<p class="vw-caution">⚠ 판정은 공개 자료로 확인된 사실 기준입니다. 행정처분·하도급 위반 등 아직 연결하지 않은 자료와 현장 상태는 반영되지 않으니, 아래 <b>방문 전 확인필요</b>와 함께 보세요.</p>`
+    + `<p class="vw-caution">${ic('alert')}판정은 공개 자료로 확인된 사실 기준입니다. 행정처분·하도급 위반 등 아직 연결하지 않은 자료와 현장 상태는 반영되지 않으니, 아래 <b>방문 전 확인필요</b>와 함께 보세요.</p>`
     + `</div>`;
   document.body.appendChild(dlg);
   const close = () => { dlg.close(); };
@@ -7374,7 +7400,7 @@ function buildVisitChecklist(report) {
     const items0 = deep.production_items;
     if (items0 && items0.length) add('low', '제품', '게재된 대표 생산품의 실제 납품처·수량·재구매 여부 확인', `게재 생산품 ${items0.length}건`, '레퍼런스는 단발성 샘플인 경우가 있음');
   } else {
-    add('mid', '제품', '취급 제형·대표 생산품·보유 설비를 홈페이지/자료로 확인 (심층분석 미실행)', '아래 🔬 심층분석 실행 시 자동 채워짐', '');
+    add('mid', '제품', '취급 제형·대표 생산품·보유 설비를 홈페이지/자료로 확인 (심층분석 미실행)', '아래 「심층분석 실행」을 누르면 자동으로 채워짐', '');
   }
 
   // ── ④ 제조원/납품 언급 → 레퍼런스 검증 ──
@@ -7479,16 +7505,16 @@ function renderVisitChecklist(report) {
       + `<span class="vr-cat">${esc(it.cat || '기타')}</span>`
       + `<div class="vr-body"><label for="vc-${esc(k)}"${it.thin && (it.why || it.ins) ? ` title="${esc([it.why, it.ins].filter(Boolean).join(' / '))}"` : ''}>${esc(it.text)}</label>`
       // 자료가 없어서 나온 항목은 근거·해설 줄을 접는다(내용은 제목 툴팁으로 남긴다)
-      + (it.why && !it.thin ? `<span class="vc-why">📎 ${esc(it.why)}</span>` : '')
-      + (it.ins && !it.thin ? `<span class="vc-ins">💡 ${esc(it.ins)}</span>` : '')
+      + (it.why && !it.thin ? `<span class="vc-why">${ic('clip')}${esc(it.why)}</span>` : '')
+      + (it.ins && !it.thin ? `<span class="vc-ins">${ic('bulb')}${esc(it.ins)}</span>` : '')
       // 메모는 쓸 때만 꺼낸다. 모든 줄에 입력칸을 깔아 두니 표가 입력 양식처럼 보였다.
       + `<button type="button" class="vr-memo-add" data-key="${esc(k)}"${memo ? ' hidden' : ''}>＋ 메모</button>`
       + `<div class="vr-memo"${memo ? '' : ' hidden'}><input type="text" class="vr-memo-in" data-key="${esc(k)}" maxlength="300"`
       + ` placeholder="물어볼 말이나 현장에서 들은 답" value="${esc(memo)}"></div>`
       + `</div>`
       + `<span class="vr-own">${it.mine ? esc(it.at || '') : ''}</span>`
-      + (it.mine ? `<button type="button" class="vc-edit" data-id="${esc(it.id)}" title="이 항목 수정" aria-label="수정">✎</button>` : '<span></span>')
-      + (it.mine ? `<button type="button" class="vc-del" data-id="${esc(it.id)}" title="이 항목 삭제" aria-label="삭제">✕</button>` : '<span></span>')
+      + (it.mine ? `<button type="button" class="vc-edit" data-id="${esc(it.id)}" title="이 항목 수정" aria-label="수정">${ic('pencil')}</button>` : '<span></span>')
+      + (it.mine ? `<button type="button" class="vc-del" data-id="${esc(it.id)}" title="이 항목 삭제" aria-label="삭제">${ic('x')}</button>` : '<span></span>')
       + `</div>`;
   };
 
@@ -7550,9 +7576,9 @@ function renderVisitChecklist(report) {
     + `<input type="text" class="vc-in-why" placeholder="근거·메모 (선택)" maxlength="200">`
     + `</details>`;
 
-  html += '<div class="vc-foot">📎 = 근거(웹 출처) · 💡 = 해석 인사이트 · 우선순위: <b>필수</b>/<b>권장</b>/<b>참고</b>. '
+  html += '<div class="vc-foot">' + ic('clip') + '근거(웹 출처) · ' + ic('bulb') + '해석 인사이트 · 우선순위: <b>필수</b>/<b>권장</b>/<b>참고</b>. '
     + '체크 상태와 직접 추가한 항목은 이 브라우저에 업체별로 저장됩니다. '
-    + '공식 API 대조 결과는 아래 <b>🏛 체크 필요사항 · 기준정보 기반</b>을 참고하세요. 인쇄해서 방문 시 체크하세요.</div>';
+    + '공식 API 대조 결과는 아래 <b>체크 필요사항 · 기준정보 기반</b>을 참고하세요. 인쇄해서 방문 시 체크하세요.</div>';
   box.innerHTML = html;
 
   // 체크 상태 저장 — 재렌더(홈페이지 분석 완료 등)에도 살아남게
@@ -7797,7 +7823,7 @@ function renderAreaCompare(report) {
       body.innerHTML = `<div class="ac-head">${ex
         ? `<b>${nm}</b>의 호실 전용면적은 약 <em>${toPy(ex).toLocaleString()}평</em>${r ? ` — 한국콜마 세종 건축면적의 <em>약 ${r < 0.01 ? (r * 100).toFixed(2) : (r * 100).toFixed(1)}%</em>` : ''}입니다`
         : `<b>${nm}</b>은(는) ${U.bname ? `「${esc(U.bname)}」 ` : ''}입주 사업장이라 건물 전체 면적으로 비교하지 않습니다`}</div>`
-        + `<div class="ac-foot">⚠ 주소에 ${U.units.length ? `${esc(U.units.join('·'))}호` : '호실'}가 적힌 오피스형 건물 입주입니다. 건물 전체(건축면적 약 ${toPy(B.arch).toLocaleString()}평)는 여러 회사가 나눠 씁니다`
+        + `<div class="ac-foot">${ic('tri')}주소에 ${U.units.length ? `${esc(U.units.join('·'))}호` : '호실'}가 적힌 오피스형 건물 입주입니다. 건물 전체(건축면적 약 ${toPy(B.arch).toLocaleString()}평)는 여러 회사가 나눠 씁니다`
         + `${ex ? ' — 위 값은 건축물대장 전유부의 호실 면적입니다' : ' — 호실 면적은 방문 때 확인하세요'}. ${refFoot(R)}.</div>`;
       box.classList.remove('go', 'manual', 'still');
       return;
@@ -7836,7 +7862,7 @@ function renderAreaCompare(report) {
       + '<small>연면적 × 층 높이 4.5m — 창고·설비가 들어갈 공간의 덩치를 가늠하는 값입니다</small></div>' : '';
     body.innerHTML = `<div class="ac-head">${head}</div>${vol}${manualNote}`
       + `<div class="ac-grid">${scene ? `<div class="ac-left">${scene}</div>` : ''}<div class="ac-right">${bars}${analog}</div></div>`
-      + `<div class="ac-foot">${B.manual ? '이 업체: 직접 입력값' : `이 업체: 국토부 건축물대장 ${esc(B.jibun)} 지번${B.collective ? ' · ⚠ 집합건물이라 건물 전체 면적입니다(업체 전용면적 아님)' : ''}`}. `
+      + `<div class="ac-foot">${B.manual ? '이 업체: 직접 입력값' : `이 업체: 국토부 건축물대장 ${esc(B.jibun)} 지번${B.collective ? ' · 집합건물이라 건물 전체 면적입니다(업체 전용면적 아님)' : ''}`}. `
       + `${refFoot(R)}.</div>`;
     box.classList.remove('go', 'manual', 'still');
     acBind3d(box);
@@ -7919,7 +7945,7 @@ function renderRoadview(addr, name) {
       stage.innerHTML = '<div class="rv-view"></div>'
         + '<div class="rv-mini"><div class="rv-mini-map" title="말뚝을 끌거나 지도를 눌러 로드뷰 위치를 옮길 수 있습니다"></div>'
         + '<button type="button" class="rv-mini-btn rv-mini-ex" aria-label="작은 지도 크게 보기" title="크게 보기">⤢</button>'
-        + '<button type="button" class="rv-mini-btn rv-mini-home" aria-label="방문지로 되돌리기" title="방문지로 되돌리기">⌖</button>'
+        + '<button type="button" class="rv-mini-btn rv-mini-home" aria-label="방문지로 되돌리기" title="방문지로 되돌리기">' + ic('locate') + '</button>'
         + '<div class="rv-mini-msg" role="status"></div></div>';
       rv = new K.Roadview(stage.firstChild);
       rv.setPanoId(panoId, pos);
@@ -8125,7 +8151,7 @@ function renderAreaTab(report) {
       + A.rows.map((r) => `<tr><td>${esc(r.ho)}<small>대장 ${esc(r.name)}${r.alt && r.alt.length ? ` · 같은 번호 다른 구역 ${esc(r.alt.join(', '))}` : ''}</small></td><td>${esc(r.flr)}</td><td>${esc(r.purpose)}</td><td class="n">${py(r.excl)}평<small>${m2(r.excl)}</small></td><td class="n">${py(r.excl + r.common)}평<small>${m2(r.excl + r.common)}</small></td></tr>`).join('')
       + (A.rows.length > 1 ? `<tr class="fac"><td colspan="3"><b>합계</b></td><td class="n"><b>${py(A.excl)}평</b><small>${m2(A.excl)}</small></td><td class="n">${py(A.excl + A.common)}평<small>${m2(A.excl + A.common)}</small></td></tr>` : '')
       + '</tbody></table></div>' : '';
-    return `<div class="at-unit"><h4 class="at-sub">⚠ 오피스형 건물 입주</h4>`
+    return `<div class="at-unit"><h4 class="at-sub">${ic('tri')}오피스형 건물 입주</h4>`
       + `<p class="at-unit-lead">${where} 입주로 보입니다. 아래 「건물 전체」 면적은 여러 회사가 함께 쓰는 건물 값이라 <b>이 업체의 크기가 아닙니다</b>.`
       + `${A && A.excl ? ` 주소에 적힌 호실의 건축물대장 전유부 면적은 <b>전용 약 ${py(A.excl)}평</b> (${m2(A.excl)})입니다.` : ' 호실 전용면적은 건축물대장 전유부나 임대차계약서로 확인하세요.'}`
       + `${A && A.missing && A.missing.length ? ` 대장에서 못 찾은 호실: ${esc(A.missing.join('·'))}호.` : ''}${A && A.err ? ` <small>(전유부 조회: ${esc(A.err)})</small>` : ''}`
@@ -8588,7 +8614,7 @@ function render(report, opts = {}) {
   if (report._savedAt) {
     const d = new Date(report._savedAt);
     const when = isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    const sb = el('div', 'sv-banner', `<span>★ 저장된 결과입니다 — <b>${esc(when)}</b>에 조회한 내용이라 지금과 다를 수 있습니다.</span>`
+    const sb = el('div', 'sv-banner', `<span>${ic('star')}저장된 결과입니다 — <b>${esc(when)}</b>에 조회한 내용이라 지금과 다를 수 있습니다.</span>`
       + '<button type="button" class="nb-btn sm" data-sv-back>저장업체 목록</button><button type="button" class="nb-btn sm dark" data-sv-relook>지금 다시 조회</button>');
     sb.querySelector('[data-sv-back]').addEventListener('click', () => svOpenList());
     sb.querySelector('[data-sv-relook]').addEventListener('click', () => { const q = $('#q'); if (q) q.value = m.vendor_name; const bz = $('#bno'); if (bz) bz.value = ''; lookup(m.vendor_name, ''); });
@@ -8784,7 +8810,7 @@ function render(report, opts = {}) {
     // 금융위 법인 미검색(개인사업자·법인명 불일치) → 상호명 기반 조회임을 안내
     if (m.no_corp) {
       root.appendChild(el('div', 'gennote',
-        '⚠️ <b>금융위 법인 정보를 찾지 못했습니다</b> — 개인사업자이거나 등록 법인명이 검색어와 다른 경우입니다. ' +
+        ic('tri') + '<b>금융위 법인 정보를 찾지 못했습니다</b> — 개인사업자이거나 등록 법인명이 검색어와 다른 경우입니다. ' +
         '상호명으로 <b>식약처·국민연금·공장등록·회수이력 등은 조회</b>했으나, <b>법인등록번호·재무·국세청 상태</b>는 법인 매칭이 안 돼 비어 있습니다. ' +
         '정확한 <b>법인명</b> 또는 <b>(주)</b> 포함 명칭으로 다시 검색해 보세요.'));
     }
@@ -8798,8 +8824,8 @@ function render(report, opts = {}) {
       const nNo = m.src_status.filter((x) => !x.ok && !(x.key && excluded.has(x.key))).length;
       const nEx = m.src_status.filter((x) => x.key && excluded.has(x.key)).length;
       const sum = el('summary', 'srchead');
-      sum.innerHTML = `📡 데이터 소스 상태 <b class="sscnt">`
-        + `<u class="ok">✓ ${nOk}</u>${nNo ? `<u class="no">✗ ${nNo}</u>` : ''}${nEx ? `<u class="ex">⊘ ${nEx}</u>` : ''}</b>`
+      sum.innerHTML = `${ic('signal')}데이터 소스 상태 <b class="sscnt">`
+        + `<u class="ok">${ic('check')}${nOk}</u>${nNo ? `<u class="no">${ic('x')}${nNo}</u>` : ''}${nEx ? `<u class="ex">⊘ ${nEx}</u>` : ''}</b>`
         + `<span>눌러서 펼치기 · 체크박스 해제 시 리포트에서 제외</span>`;
       sp.appendChild(sum);
       // 사용자가 한 번 펼쳤으면 재렌더(제외 토글) 후에도 열린 상태를 유지한다
@@ -8809,7 +8835,7 @@ function render(report, opts = {}) {
         const canToggle = !!s.key;
         const ex = canToggle && excluded.has(s.key);
         const row = el('label', 'ss ' + (ex ? 'excl' : (s.warn ? 'warn' : (s.ok ? 'ok' : 'no'))));
-        const mark = ex ? '⊘' : (s.ok ? '✓' : '✗');
+        const mark = ex ? '⊘' : ic(s.ok ? 'check' : 'x');
         const detail = ex ? '제외됨 — 사용자 설정' : (s.detail || '');
         row.innerHTML =
           `<input type="checkbox" ${ex ? '' : 'checked'} ${canToggle ? '' : 'disabled'}>` +
@@ -8826,8 +8852,8 @@ function render(report, opts = {}) {
     }
   } else if (m.generated) {
     root.appendChild(el('div', 'gennote',
-      '⚙️ <b>자동 생성 데모 데이터</b> — 예시 업체(리니어코스메틱·샘플뷰티랩) 외 입력은 UI 검증용으로 이름 기반 합성됩니다. ' +
-      '실데이터는 우측 상단 <b>🔌 실데이터 연결</b>에 <b>프록시 주소</b>(/api/proxy)를 넣으면 됩니다.'));
+      ic('sliders') + '<b>자동 생성 데모 데이터</b> — 예시 업체(리니어코스메틱·샘플뷰티랩) 외 입력은 UI 검증용으로 이름 기반 합성됩니다. ' +
+      '실데이터는 우측 상단 <b>실데이터 연결</b>에 <b>프록시 주소</b>(/api/proxy)를 넣으면 됩니다.'));
   }
 
   // 확인사항은 위 '방문 전 확인필요' 표 하나로 모았다. 여기 남는 것은 그 근거 —
@@ -8953,7 +8979,7 @@ function render(report, opts = {}) {
       paintDeep(report._siteDeep);
     } else {
       sdBox.innerHTML = '<h4>홈페이지 심층분석 <span>사이트 유형(정적·JS·이미지) 무관 키워드 추출 · API키 불필요</span></h4>';
-      const btn = el('button', 'sd-run', '🔬 심층분석 실행');
+      const btn = el('button', 'sd-run', '심층분석 실행');
       btn.addEventListener('click', () => runDeep());
       sdBox.appendChild(btn);
       // 홈페이지를 찾았으면 무료 분석은 바로 돌린다 — 버튼을 눌러야만 설비·인증이 보이던 것을 없앤다(업체당 한 번)
@@ -9407,7 +9433,7 @@ const svGet = (key) => svReq('readonly', (st) => st.get(key));
 async function svPut(rec) { await svReq('readwrite', (st) => st.put(rec)); svKeys.add(rec.key); svChanged(); }
 async function svDel(key) { await svReq('readwrite', (st) => st.delete(key)); svKeys.delete(key); svChanged(); }
 function svChanged() {
-  const b = $('#savedBtn'); if (b) b.innerHTML = `★<span class="sv-lbl"> 저장업체</span>${svKeys.size ? ` <b>${svKeys.size}</b>` : ''}`;
+  const b = $('#savedBtn'); if (b) b.innerHTML = `${ic('star')}<span class="sv-lbl">저장업체</span>${svKeys.size ? ` <b>${svKeys.size}</b>` : ''}`;
   document.querySelectorAll('[data-sv-key]').forEach((x) => svPaintBtn(x));
   if (typeof mkState !== 'undefined' && mkState.repaint) mkState.repaint();
   if (typeof growthState !== 'undefined' && growthState.repaint) growthState.repaint();
@@ -9521,7 +9547,7 @@ async function svOpenList() {
           + `<button type="button" class="nb-btn sm${rep ? '' : ' dark'}" data-sv-look="${esc(r.name)}">${rep ? '다시 조회' : '사전검증 조회'}</button>`
           + `<button type="button" class="nb-btn sm" data-sv-del="${esc(r.key)}" aria-label="${esc(r.name)} 저장 삭제">삭제</button></div></div>`;
       }).join('') + '</div>'
-        : '<div class="gr-empty">저장한 업체가 없습니다. 사전검증 리포트 위쪽의 「☆ 저장」이나 대시보드 「제조업 등록 현황」의 「저장」으로 추가하세요.</div>');
+        : '<div class="gr-empty">저장한 업체가 없습니다. 사전검증 리포트 위쪽의 「저장」이나 대시보드 「제조업 등록 현황」의 「저장」으로 추가하세요.</div>');
   };
   paint();
   box.addEventListener('change', async (e) => {

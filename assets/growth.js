@@ -125,7 +125,7 @@ function grSaveBtn(r) {
   const id = `g${grSv.size}`;
   grSv.set(id, r);
   const on = svKeys.has(svKey(r.n));
-  return `<button type="button" class="nb-btn sm mk-sv${on ? ' on' : ''}" data-gr-save="${id}" title="${on ? '저장 해제' : '저장 — 상단 「저장업체」에서 나중에 조회'}">${on ? '★ 저장됨' : '☆ 저장'}</button>`;
+  return `<button type="button" class="nb-btn sm mk-sv${on ? ' on' : ''}" data-gr-save="${id}" title="${on ? '저장 해제' : '저장 — 상단 「저장업체」에서 나중에 조회'}">${ic('star')}${on ? '저장됨' : '저장'}</button>`;
 }
 
 function grHtml(st) {
@@ -825,7 +825,7 @@ function mkHtml(st) {
   let rows = base.filter((r) => (!st.sido || mkSido(r.a) === st.sido) && (!st.npsOnly || r.nps != null));
   // 새 소식은 팝업 대신 목록 위 배너로 — 닫으면 오늘 하루 다시 띄우지 않는다
   if (Lv.at && (Lv.added || []).length && !mkState.banOff) {
-    h += `<div class="mk-ban" role="status"><span><span class="fresh-dot" aria-hidden="true"></span>${esc(mkHm(Lv.at))} 대조 · <b>현시점 신규 ${Lv.added.length}곳</b>이 목록에 더해졌습니다</span><button type="button" data-mk-ban aria-label="배너 닫기">✕</button></div>`;
+    h += `<div class="mk-ban" role="status"><span><span class="fresh-dot" aria-hidden="true"></span>${esc(mkHm(Lv.at))} 대조 · <b>현시점 신규 ${Lv.added.length}곳</b>이 목록에 더해졌습니다</span><button type="button" data-mk-ban aria-label="배너 닫기">${ic('x')}</button></div>`;
   }
   h += '<div class="mk-sec">새로 들어온 업체</div><div class="mk-chips">'
     + MK_VIEWS.filter((v) => !(d.base && v.id === 'add' && !Lv.at)).map((v) => {
@@ -843,7 +843,7 @@ function mkHtml(st) {
         + `<td><b class="mk-nm">${esc(r.n)}</b><small>${esc(grRegion(r.a) || r.a || '')}</small></td>`
         + `<td class="mk-addr">${esc(r.ad || r.a || '')}</td><td class="mk-bs">${mkBadges(r)}</td>`
         + `<td class="mk-acts"><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}" data-gr-bz="${esc(mkBzOf(r))}">사전검증</button>`
-        + `<button type="button" class="nb-btn sm mk-sv${svKeys.has(svKey(r.n)) ? ' on' : ''}" data-mk-save="${esc(r.id)}" title="${svKeys.has(svKey(r.n)) ? '저장 해제' : '저장 — 상단 「저장업체」에서 나중에 조회'}">${svKeys.has(svKey(r.n)) ? '★ 저장됨' : '☆ 저장'}</button></td></tr>`).join('')
+        + `<button type="button" class="nb-btn sm mk-sv${svKeys.has(svKey(r.n)) ? ' on' : ''}" data-mk-save="${esc(r.id)}" title="${svKeys.has(svKey(r.n)) ? '저장 해제' : '저장 — 상단 「저장업체」에서 나중에 조회'}">${ic('star')}${svKeys.has(svKey(r.n)) ? '저장됨' : '저장'}</button></td></tr>`).join('')
       + '</tbody></table>' + (rows.length > 80 ? `<p class="gr-foot">상위 80곳만 표시 — 전체 ${rows.length}곳</p>` : '');
   }
   // ── 명단에서 빠진 업체 · 상호 변경 ──

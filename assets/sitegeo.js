@@ -354,7 +354,7 @@ function sgPlace(report, B) {
     const cur = (B.arch / plat) * 100, room = Math.max(0, (Z.bcr / 100) * plat - B.arch);
     facts.push(`<div class="sg-f"><span>증설 여력 (건폐율)</span><b>${room > 0 ? `약 ${sgPy(room)}평` : '여유 없음'}</b><small>현재 ${cur.toFixed(0)}% / 상한 ${Z.bcr}%</small></div>`);
   }
-  const lim = Z.limits.length ? `<p class="sg-warn">⚠ ${esc(Z.limits.join(', '))} 저촉 — 증설·폐수 배출에 제약이 있을 수 있습니다</p>` : '';
+  const lim = Z.limits.length ? `<p class="sg-warn">${ic('tri')}${esc(Z.limits.join(', '))} 저촉 — 증설·폐수 배출에 제약이 있을 수 있습니다</p>` : '';
   const rows = (G.addrs || []).filter((r) => !/^제조업 허가/.test(r.label));      // 예전 저장분에 섞인 다른 제조소
   // 주소 위치 대조는 짧은 막대로 줄여 칸들 오른쪽에 붙인다. 거리가 크게 벌어진 줄은 음영
   const addr = rows.length ? `<div class="sg-addr"><p class="sg-addrh">주소 위치 대조 <small>공장 좌표 기준 거리</small></p><div class="sg-dist">`
