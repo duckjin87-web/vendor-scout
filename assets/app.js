@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 286;
+const BUILD = 287;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -366,8 +366,11 @@ async function proxyGet(service, logical) {
 async function proxyOnlyGet(service, params) {
   const proxy = getProxy();
   if (!proxy) throw new Error('프록시 미설정 — 이 소스는 프록시 경유 전용');
+  // 웹 페이지 원문은 Node 함수(/api/page)로 바로 — Edge 경유는 25초 안에 답해야 해 느린 사이트(사람인 기업정보)가 504로 끊겼다
+  const direct = service === 'fetchPage' && /\/api\/proxy\/?$/.test(proxy)
+    ? `${proxy.replace(/\/api\/proxy\/?$/, '/api/page')}?${new URLSearchParams(params)}` : null;
   let res;
-  try { res = await fetchRetry(buildProxyUrl({ service, ...params }), { headers: { Accept: 'application/json' } }); }
+  try { res = await fetchRetry(direct || buildProxyUrl({ service, ...params }), { headers: { Accept: 'application/json' } }); }
   catch (e) { throw new Error(`프록시 연결 실패: ${e.message}`); }
   if (!res.ok) throw new Error(await proxyErrMsg(res));
   return res.json();

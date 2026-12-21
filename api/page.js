@@ -20,7 +20,7 @@ export default async function handler(req, res) {
   if (PRIVATE(host)) return send(res, 400, { error: '내부 호스트 접근 불가' });
   let up;
   try {
-    up = await fetch(target, { redirect: 'follow', signal: AbortSignal.timeout(20000), headers: {
+    up = await fetch(target, { redirect: 'follow', signal: AbortSignal.timeout(40000), headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.6' } });
   } catch (e) {
@@ -41,3 +41,6 @@ export default async function handler(req, res) {
   if (u.searchParams.get('dbg')) return send(res, 200, { status: up.status, url: up.url, bytes: buf.byteLength, readErr, cs, ct: up.headers.get('content-type'), len: text.length, head: text.slice(0, 300), via: 'node' });
   return send(res, 200, { status: up.status, url: up.url, text });
 }
+
+// 사람인 기업정보처럼 20초를 넘기는 페이지가 있어 함수 실행 한도를 늘린다
+export const config = { maxDuration: 60 };
