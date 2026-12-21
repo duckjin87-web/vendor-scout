@@ -17,6 +17,13 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
+      - name: Proxy fetchPage probe
+        env: { SITE: '${{ inputs.site }}' }
+        run: |
+          for u in https://kolmar.co.kr/ https://www.saramin.co.kr/ https://example.com/ https://www.naver.com/; do
+            r=$(curl -s -m 30 "$SITE/api/proxy?service=fetchPage&dbg=1&url=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$u")" | head -c 400)
+            echo "::notice::fetchPage $u -> $r"
+          done
       - name: Run
         env:
           SITE: ${{ inputs.site }}
