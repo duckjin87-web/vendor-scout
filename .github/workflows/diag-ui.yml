@@ -1,0 +1,56 @@
+name: Diagnose search through the UI
+
+# 배포 사이트에서 검색칸에 상호를 넣고 조회 버튼을 눌러, 사람이 하는 것과 같은 길로 조회가 끝나는지 본다.
+# 단계별 화면 상태·콘솔 오류·실패한 요청을 로그에 남긴다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      name: { description: '상호', required: true, type: string, default: '한국콜마' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Run
+        env:
+          SITE: ${{ inputs.site }}
+          NAME: ${{ inputs.name }}
+        run: |
+          npm i -s playwright@1.56.1 2>&1 | tail -2
+          npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          cat > d.mjs <<'JS'
+          import { chromium, devices } from 'playwright';
+          const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3500));
+          for (const dev of ['Pixel 7', 'desk']) {
+            const b = await chromium.launch();
+            const ctx = await b.newContext(dev === 'desk' ? { viewport: { width: 1280, height: 900 } } : { ...devices[dev] });
+            const page = await ctx.newPage();
+            page.on('pageerror', (e) => n(`[${dev}] pageerror ` + e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' ')));
+            page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') n(`[${dev}] console.${m.type()} ` + m.text()); });
+            page.on('requestfailed', (r) => n(`[${dev}] reqfail ${r.url().slice(0, 160)} ${r.failure() && r.failure().errorText}`));
+            page.on('response', (r) => { if (r.status() >= 400) n(`[${dev}] http ${r.status()} ${r.url().slice(0, 160)}`); });
+            await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
+            await page.waitForTimeout(2500);
+            n(`[${dev}] build ` + await page.evaluate(() => BUILD) + ' proxy=' + await page.evaluate(() => (typeof getProxy === 'function' ? getProxy() : '?')));
+            await page.fill('#q', process.env.NAME);
+            await page.click('#searchForm button[type=submit]');
+            const state = () => page.evaluate(() => {
+              const vis = (s) => { const e = document.querySelector(s); return !!(e && e.offsetParent !== null); };
+              return JSON.stringify({ cands: document.querySelectorAll('.cand').length, loading: vis('.cand-load') || vis('.ld-spin') || vis('#loading'),
+                report: !!(typeof currentReport !== 'undefined' && currentReport), title: (document.querySelector('.vd-title h2') || {}).textContent || '',
+                err: [...document.querySelectorAll('.err, .error, .warnbox, .gr-empty, .notice')].map((e) => e.textContent.trim().slice(0, 120)).filter(Boolean).slice(0, 3),
+                main: (document.querySelector('#result, #report, main') || document.body).innerText.replace(/\s+/g, ' ').slice(0, 300) });
+            });
+            for (const t of [2, 6, 15, 30, 50]) { await page.waitForTimeout(t === 2 ? 2000 : (t - [2, 6, 15, 30, 50][[2, 6, 15, 30, 50].indexOf(t) - 1]) * 1000); n(`[${dev}] ${t}s ` + await state()); }
+            const c = await page.$('.cand:not([aria-disabled])');
+            if (c) { await c.click(); for (const t of [10, 30, 50]) { await page.waitForTimeout(t === 10 ? 10000 : 20000); n(`[${dev}] after-cand ${t}s ` + await state()); } }
+            await b.close();
+          }
+          JS
+          node d.mjs
