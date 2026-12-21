@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 285;
+const BUILD = 286;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -5815,59 +5815,54 @@ function renderCheckWeb(report) {
       if (!idx.has(k)) { idx.set(k, groups.length); groups.push({ date: k, items: [] }); }
       groups[idx.get(k)].items.push(t);
     });
-    html += `<div class="chk-sec">신호 타임라인 <i>발행일 기준 · 같은 날 보도는 대표 1건</i></div><ul class="ib-tl">`;
+    html += `<div class="chk-sec">신호 타임라인 <i>발행일 기준 · 같은 날 보도는 대표 1건</i></div><ul class="wr-list">`;
     groups.forEach((g) => {
       // 대표는 설명이 가장 충실한 기사 — 같은 사건이면 정보량이 많은 쪽이 낫다
       const sorted = [...g.items].sort((a, b) => String(b.desc || '').length - String(a.desc || '').length);
       const t = sorted[0], rest = sorted.slice(1);
       const tags = [...new Set(g.items.map((x) => x.tag))];
-      html += `<li class="ib-${esc(t.tone)}">` +
-        `<span class="ib-date">${esc(g.date)}</span>` +
-        `<span class="ib-tag ib-tag-${esc(t.tone)}">${esc(t.tag)}</span>` +
-        `<div class="ib-body">${wiHtml(t.title, t.desc, t.link, relB(t.rel))}`;
+      let more = '';
       if (rest.length) {
-        html += `<details class="ib-more"><summary>외 ${rest.length}건`
+        more = `<details class="ib-more"><summary>외 ${rest.length}건`
           + (tags.length > 1 ? ` · ${esc(tags.slice(1).join('·'))} 포함` : '') + `</summary><ul>`
           + rest.map((r) => `<li><a href="${esc(r.link || '#')}" target="_blank" rel="noopener" title="${esc(r.title)}">${esc(r.title)}</a>`
-            + (r.tag !== t.tag ? `<span class="ib-subtag">${esc(r.tag)}</span>` : '') + `</li>`).join('')
+            + (r.tag !== t.tag ? `<span class="ib-subtag">${esc(r.tag)}</span>` : '') + `<span class="wr-src">${esc(srcName(r.link))}</span></li>`).join('')
           + `</ul></details>`;
       }
-      html += `</div></li>`;
+      html += wrRow({ date: g.date, cat: t.tag, tone: t.tone, title: t.title, desc: t.desc, link: t.link, rel: relB(t.rel), more });
     });
     html += '</ul>';
   }
 
   // ── 웹 언급 추적(제조원·채용·기업보고서) ──
   if (oem.length) {
-    html += `<div class="chk-sec">웹 언급 추적 <i>활동·거래 단서</i></div><ul class="ot-list">`;
+    html += `<div class="chk-sec">웹 언급 추적 <i>활동·거래 단서 · 웹문서는 발행일이 없습니다</i></div><ul class="wr-list">`;
     oem.forEach((o) => {
-      const tagCls = o.tag === '채용' ? 'ot-hire' : o.tag === '기업보고서' ? 'ot-report' : o.tag === '제조원/납품' ? 'ot-oem' : 'ot-etc';
-      const t = o.link ? `<a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.title || o.link)}</a>` : esc(o.title || '');
-      void t;
-      html += `<li><div class="ot-t"><span class="ot-tag ${tagCls}">${esc(o.tag || '언급')}</span>${wiHtml(o.title || o.link, o.desc, o.link, relB(o.rel))}</div></li>`;
+      html += wrRow({ date: o.date || '', cat: o.tag || '언급', tone: o.tag === '제조원/납품' ? 'up' : '', title: o.title || o.link, desc: o.desc, link: o.link, rel: relB(o.rel) });
     });
     html += '</ul>';
     if (oem.some((o) => o.tag === '기업보고서')) {
-      html += `<div class="ot-hint">ℹ️ 기업신용보고서가 존재 — 비공개 재무자료 있음(신용조회 시 재무 확인 가능)</div>`;
+      html += `<div class="ot-hint">${ic('alert')}기업신용보고서가 존재 — 비공개 재무자료 있음(신용조회 시 재무 확인 가능)</div>`;
     }
     if (oem.some((o) => o.tag === '채용')) {
-      html += `<div class="ot-hint">ℹ️ 채용공고 확인 — 현재 가동·인력 충원 중일 가능성(생산 활동성 단서)</div>`;
+      html += `<div class="ot-hint">${ic('alert')}채용공고 확인 — 현재 가동·인력 충원 중일 가능성(생산 활동성 단서)</div>`;
     }
   }
   if (hireDup) {
-    html += `<div class="ot-hint">ℹ️ 채용 관련 웹 언급 ${hireDup}건은 아래 <b>채용공고</b> 칸에 같은 내용이 있어 여기서 뺐습니다.</div>`;
+    html += `<div class="ot-hint">${ic('alert')}채용 관련 웹 언급 ${hireDup}건은 아래 <b>채용공고</b> 칸에 같은 내용이 있어 여기서 뺐습니다.</div>`;
   }
 
   // ── 최신 관련기사(신호로 분류되지 않은 일반 기사) ──
   const tlLinks = new Set(timeline.map((t) => t.link));
   const others = news.filter((n) => !tlLinks.has(n.originallink || n.link));
   if (others.length) {
-    html += `<div class="chk-sec">최신 관련기사</div><ul class="newslist">`;
+    html += `<div class="chk-sec">최신 관련기사</div><ul class="wr-list">`;
     others.slice(0, 5).forEach((n) => {
       const title = String(n.title || '').replace(/<\/?b>/g, '');
       const desc = String(n.description || '').replace(/<\/?b>/g, '');
-      const date = n.pubDate ? new Date(n.pubDate).toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
-      html += `<li>${wiHtml(title, desc, n.link, date ? `<span class="nmeta">${esc(date)}</span>` : '', relB(n._rel))}</li>`;
+      const d = n.pubDate ? new Date(n.pubDate) : null;
+      const date = d && !isNaN(d) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '';
+      html += wrRow({ date, cat: '기사', title, desc, link: n.originallink || n.link, rel: relB(n._rel) });
     });
     html += '</ul>';
   }
@@ -5888,18 +5883,37 @@ function renderCheckWeb(report) {
   bindWebItems(box);
   return box;
 }
-// 웹 자료 한 줄 — 제목만 보이고, 한 번 누르면 기사 요약이 펼쳐지고, 한 번 더 누르면 원문으로 간다
-function wiHtml(title, desc, link, after, after2) {
+// 출처 이름 — 링크의 도메인을 사람이 아는 이름으로(모르면 도메인 그대로)
+const SRC_NAMES = [[/blog\.naver/, '네이버 블로그'], [/cafe\.naver/, '네이버 카페'], [/n\.news\.naver|news\.naver/, '네이버 뉴스'], [/post\.naver/, '네이버 포스트'],
+  [/tistory/, '티스토리'], [/saramin/, '사람인'], [/jobkorea/, '잡코리아'], [/incruit/, '인크루트'], [/wanted\.co/, '원티드'], [/jobplanet/, '잡플래닛'],
+  [/catch\.co/, '캐치'], [/albamon/, '알바몬'], [/work(net|24)|work\.go/, '고용24'], [/kisline|nicebizinfo|nice\.co/, 'NICE'], [/cretop/, '크레탑'],
+  [/happycampus/, '해피캠퍼스'], [/youtube/, '유튜브'], [/instagram/, '인스타그램'], [/kolmar/, '한국콜마']];
+function srcName(link) {
+  let h = ''; try { h = new URL(link).hostname.replace(/^(www|m)\./, ''); } catch { return '—'; }
+  const hit = SRC_NAMES.find(([re]) => re.test(h));
+  return hit ? hit[1] : h;
+}
+// 웹 자료 한 줄 — 발행일 · 카테고리 · 제목 · 출처를 모든 목록에서 같은 칸에 왼쪽 정렬로.
+// 제목을 누르면 요약이 열리고 다시 누르면 닫힌다. 요약(본문)을 누르면 원문 페이지로 간다.
+function wrRow(o) {
+  return `<li class="wr${o.tone ? ` wr-${esc(o.tone)}` : ''}">`
+    + `<span class="wr-date">${esc(o.date || '—')}</span>`
+    + `<span class="wr-cat">${esc(o.cat || '')}</span>`
+    + `<div class="wr-main">${wiHtml(o.title, o.desc, o.link, o.rel)}${o.more || ''}</div>`
+    + `<span class="wr-src">${esc(o.link ? srcName(o.link) : '—')}</span></li>`;
+}
+function wiHtml(title, desc, link, after2) {
   const t = esc(String(title || '').replace(/<\/?b>/g, '')), d = String(desc || '').replace(/<\/?b>/g, '').trim();
-  return `<div class="wi"><a class="wi-t" href="${esc(link || '#')}" target="_blank" rel="noopener" aria-expanded="false">${t}</a>${after || ''}`
-    + `<div class="wi-d"><div>${d ? esc(d.slice(0, 220)) + (d.length > 220 ? '…' : '') : '요약이 없습니다.'}${link ? ' <span class="wi-go">한 번 더 누르면 원문으로 이동 ↗</span>' : ''}${after2 || ''}</div></div></div>`;
+  const body = (d ? esc(d.slice(0, 220)) + (d.length > 220 ? '…' : '') : '요약이 없습니다.');
+  const ok = link && link !== '#';
+  return `<div class="wi"><button type="button" class="wi-t" aria-expanded="false">${t}</button>`
+    + `<div class="wi-d"><div>${ok ? `<a class="wi-body" href="${esc(link)}" target="_blank" rel="noopener">${body} <span class="wi-go">원문 보기 ↗</span></a>` : `<span class="wi-body">${body}</span>`}${after2 || ''}</div></div></div>`;
 }
 function bindWebItems(box) {
   box.addEventListener('click', (e) => {
     const a = e.target.closest('.wi-t'); if (!a) return;
-    const w = a.closest('.wi');
-    if (!w.classList.contains('open')) { e.preventDefault(); box.querySelectorAll('.wi.open').forEach((x) => { x.classList.remove('open'); x.querySelector('.wi-t').setAttribute('aria-expanded', 'false'); }); w.classList.add('open'); a.setAttribute('aria-expanded', 'true'); }
-    else if (!a.getAttribute('href') || a.getAttribute('href') === '#') e.preventDefault();
+    const w = a.closest('.wi'), open = !w.classList.contains('open');
+    w.classList.toggle('open', open); a.setAttribute('aria-expanded', String(open));
   });
 }
 

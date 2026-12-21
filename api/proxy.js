@@ -236,7 +236,14 @@ async function handleFetchPage(url) {
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.6' } });
   } catch (e) {
     clearTimeout(timer);
-    return jsonRes({ error: '페이지 호출 실패', detail: String(e && e.message || e) }, 502);
+    // Edge fetch가 일부 사이트에 즉시 'internal error'로 끊긴다(2026-12-21) — Node 함수(api/page.js)로 한 번 더
+    try {
+      const q = new URLSearchParams({ url: target }); if (url.searchParams.get('dbg')) q.set('dbg', '1');
+      const r = await fetch(new URL(`/api/page?${q}`, url), { signal: AbortSignal.timeout(24000) });
+      return new Response(await r.text(), { status: r.status, headers: JSON_HDR });
+    } catch (e2) {
+      return jsonRes({ error: '페이지 호출 실패', detail: String(e && e.message || e), node: String(e2 && e2.message || e2) }, 502);
+    }
   }
   clearTimeout(timer);
   // 통째로 읽기(arrayBuffer)가 실패하는 사이트가 있다(인크루트 — 응답 스트림이 끝에서 끊긴다).
