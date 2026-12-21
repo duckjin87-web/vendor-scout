@@ -20,8 +20,8 @@ jobs:
       - name: Proxy fetchPage probe
         env: { SITE: '${{ inputs.site }}' }
         run: |
-          for u in https://kolmar.co.kr/ https://www.saramin.co.kr/ https://example.com/ https://www.naver.com/; do
-            r=$(curl -s -m 30 "$SITE/api/proxy?service=fetchPage&dbg=1&url=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$u")" | head -c 400)
+          for u in https://www.saramin.co.kr/ 'https://nedrug.mfds.go.kr/pbp/CCBBA01/getList?searchYn=true' https://grandculture.net/ https://jbnews.com/; do
+            r=$(curl -s -m 30 -w " [%{http_code} %{time_total}s]" "$SITE/api/proxy?service=fetchPage&dbg=1&url=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$u")" | head -c 400)
             echo "::notice::fetchPage $u -> $r"
           done
       - name: Run
