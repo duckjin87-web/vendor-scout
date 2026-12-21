@@ -27,7 +27,7 @@ jobs:
           cat > d.mjs <<'JS'
           import { chromium, devices } from 'playwright';
           const n = (t) => console.log('::notice::' + String(t).replace(/\r?\n/g, ' ').slice(0, 3500));
-          for (const dev of ['Pixel 7', 'desk']) {
+          for (const dev of ['Pixel 7']) {
             const b = await chromium.launch();
             const ctx = await b.newContext(dev === 'desk' ? { viewport: { width: 1280, height: 900 } } : { ...devices[dev] });
             const page = await ctx.newPage();
@@ -36,7 +36,8 @@ jobs:
             page.on('requestfailed', (r) => n(`[${dev}] reqfail ${r.url().slice(0, 160)} ${r.failure() && r.failure().errorText}`));
             page.on('response', (r) => { if (r.status() >= 400) n(`[${dev}] http ${r.status()} ${r.url().slice(0, 160)}`); });
             await page.goto(process.env.SITE.replace(/\/$/, '') + '/');
-            await page.waitForTimeout(2500);
+            await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
+            await page.reload(); await page.waitForTimeout(2500);
             n(`[${dev}] build ` + await page.evaluate(() => BUILD) + ' proxy=' + await page.evaluate(() => (typeof getProxy === 'function' ? getProxy() : '?')));
             await page.fill('#q', process.env.NAME);
             await page.click('#searchForm button[type=submit]');
