@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 287;
+const BUILD = 288;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -3467,12 +3467,74 @@ function extFinanceChartHtml(html, host, link) {
   }
   return out;
 }
+// 항목 이름이 먼저 한 줄로 늘어서고 값이 해마다 가로로 이어지는 표 — 인크루트 기업정보가 이 모양이다.
+//   "결산 년도 자본총계 매출액 순이익 2025 8,529억 4,591만원 ↑ 1조 1,927억 5,236만원 ↑ 1,142억 7,138만원 ↓ 2024 …"
+// 항목 이름 '뒤'의 첫 금액을 읽는 일반 규칙으로는 마지막 이름(순이익)이 첫 칸(자본총계) 값을 가져간다.
+// 한국콜마에서 2025년 순이익이 1,142억이 아니라 자본총계 8,529억으로 실렸다. 칸 순서대로 짝지어 읽고 그 구간은 지운다.
+const FIN_ROW_LAB = '(?:당기\\s*순이익|순이익|영업\\s*이익|매출액|자본\\s*총계|자산\\s*총계|자본금)';
+const FIN_ROW_MON = '(?:[-−–△▲▽▼(]?\\s?\\d[\\d,.]*\\s*(?:조(?:\\s*\\d[\\d,.]*\\s*억)?(?:\\s*\\d[\\d,.]*\\s*만)?|억(?:\\s*\\d[\\d,.]*\\s*만)?|백만|만)\\s*원?\\)?|-(?=\\s))';
+function extFinanceRows(full) {
+  const rows = [];
+  const head = new RegExp(`${FIN_ROW_LAB}(?:[\\s|·/]+${FIN_ROW_LAB})+(?:[\\s|]*(?:결산일|단위\\s*[:：]\\s*\\S+))*[\\s|]+(?=20\\d{2}(?!\\d)|${FIN_ROW_MON})`, 'g');
+  let out = '', at = 0, h;
+  while ((h = head.exec(full))) {
+    const keys = h[0].match(new RegExp(FIN_ROW_LAB, 'g')).map((l) => (EXT_FIN_KEYS.find(([, re]) => re.test(l)) || [])[0]);
+    const cells = `((?:${FIN_ROW_MON}\\s*[↑↓]?[\\s|]*){${keys.length}})`;
+    const yearFirst = new RegExp(`^\\s*(20\\d{2})(?:\\s*년|[.\\-/]\\s*\\d{1,2}(?:[.\\-/]\\s*\\d{1,2})?)?[\\s|]+${cells}`);
+    const yearLast = new RegExp(`^\\s*${cells}(20\\d{2})[.\\-/]\\s*\\d{1,2}(?:[.\\-/]\\s*\\d{1,2})?`);   // 한 줄 요약 — 값 뒤에 결산일
+    let pos = h.index + h[0].length, n = 0;
+    for (;;) {
+      const rest = full.slice(pos);
+      const a = rest.match(yearFirst), b = a ? null : rest.match(yearLast), m = a || b;
+      if (!m) break;
+      const vals = (a ? a[2] : b[1]).match(new RegExp(FIN_ROW_MON, 'g')) || [], year = Number(a ? a[1] : b[2]);
+      if (vals.length !== keys.length) break;
+      vals.forEach((v, i) => { const eok = v === '-' ? null : extAmountEok(v); if (keys[i] && eok != null && isFinite(eok) && !(keys[i] === '매출액' && eok < 0)) rows.push({ key: keys[i], eok, year }); });
+      pos += m[0].length; n++;
+    }
+    if (!n) continue;
+    out += `${full.slice(at, h.index)} `; at = pos; head.lastIndex = pos;
+  }
+  return { rows, text: out + full.slice(at) };
+}
+// 순이익 칸에 자본총계가 들어온 사이트 값을 뺀다 — 같은 해 자본총계와 1% 안에서 같은 순이익이 두 해 이상 이어지거나,
+// 다른 사이트의 같은 해 순이익과 어긋나면 칸을 잘못 읽은 것이다.
+function dropEquityAsProfit(rows, dropped) {
+  const near = (a, b) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.01);
+  const yearsOf = (r) => (r.years && r.years.length ? r.years : []);
+  const eq = rows.filter((r) => r.key === '자본총계'), ni = rows.filter((r) => r.key === '당기순이익');
+  const isEq = (r) => yearsOf(r).some((y) => eq.some((e) => yearsOf(e).includes(y) && near(r.eok, e.eok)));
+  const bad = new Set();
+  [...new Set(ni.map((r) => r.host))].forEach((h) => {
+    const hit = ni.filter((r) => r.host === h && isEq(r));
+    const clash = hit.some((r) => ni.some((o) => o !== r && !isEq(o) && yearsOf(o).some((y) => yearsOf(r).includes(y))));
+    if (new Set(hit.flatMap(yearsOf)).size >= 2 || clash) hit.forEach((r) => bad.add(r));
+  });
+  bad.forEach((r) => dropped && dropped.push(`${yearsOf(r).join('·')} 당기순이익 ${r.eok}억 (${r.host}) — 같은 해 자본총계와 같은 값`));
+  return rows.filter((r) => !bad.has(r));
+}
+// 이 문제가 고쳐지기 전에 저장·내보낸 리포트 — 자본총계가 들어간 순이익 줄을 비운다(다시 조회하면 바른 값이 온다)
+function repairExtProfit(report) {
+  const F = report.finance || [];
+  const num = (f) => Number(String((f && f.value) || '').replace(/[^\d.-]/g, ''));
+  const yearOf = (k) => (String(k).match(/— (\d{2})년 외부사이트자료/) || [])[1];
+  const bad = F.filter((f) => /^당기순이익 — /.test(f.key) && f.value && yearOf(f.key)).filter((f) => {
+    const e = F.find((x) => x.key === `자본총계 — ${yearOf(f.key)}년 외부사이트자료`);
+    return e && e.value && num(e) && Math.abs(num(e) - num(f)) <= Math.max(1, num(e) * 0.01);
+  });
+  if (bad.length < 2) return;
+  const keys = new Set(bad.map((f) => f.key));
+  report.finance = F.filter((f) => !keys.has(f.key));
+  report.crosscheck = (report.crosscheck || []).filter((x) => !keys.has(x.key));
+  (report.finance_history || []).forEach((r) => { if (r.srcOf && r.srcOf.netIncome === 'ext' && keys.has(`당기순이익 — ${String(r.year).slice(2)}년 외부사이트자료`)) { r.netIncome = null; delete r.srcOf.netIncome; } });
+}
 function extFinance(text, host, link) {
   // 사람인 재무 탭은 항목마다 '○○ Information <설명문> 닫기' 툴팁을 본문에 그대로 깔아 둔다.
   // 그 설명문에 다른 항목 이름이 섞여 있어(영업이익 설명에 '매출총액', 당기순이익 설명에
   // '영업이익'), 라벨이 설명문에 걸리면 옆 항목 숫자를 제 것으로 읽는다. 먼저 도려낸다.
-  const full = String(text || '').replace(/\s+/g, ' ')
+  const cleaned = String(text || '').replace(/\s+/g, ' ')
     .replace(/Information\s.{0,200}?닫기/g, ' ');
+  const { rows: tableRows, text: full } = extFinanceRows(cleaned);
   const out = [];
   // 같은 항목 라벨이 한 페이지에 여러 번 나온다. 사람인 재무 탭은 페이지 제목에도
   // '매출액 68억 1,834만원 영업이익, 자본금 …'이 있어, 첫 출현에서 멈추면 연도 없는 값
@@ -3481,6 +3543,7 @@ function extFinance(text, host, link) {
   const cands = [];
   const nowY = new Date().getFullYear();
   const inRange = (y) => y >= 2010 && y <= nowY;
+  tableRows.filter((r) => inRange(r.year)).forEach((r) => cands.push({ key: r.key, eok: r.eok, years: [r.year], host, link }));
   // 음수 표기(△·▲·괄호)까지 포함해 금액을 잡는다
   const AMT = /((?:[-−–—△▲▽▼(])?(?:[0-9][0-9,.]*\s*조\s*(?:[0-9][0-9,.]*\s*억)?|[0-9][0-9,.]*\s*(?:억|백만|원))\)?)/g;
 
@@ -3678,8 +3741,8 @@ function reconcileExtFin(rows) {
     out.push({
       key: uniq[0].key, year: uniq[0].year, eok: best,
       sources: uniq.map((r) => ({ host: String(r.host || '').replace(/^www\./, ''), eok: r.eok, link: r.link })),
-      agree: min === max,
-      spread: min === max ? null : { min, max },
+      agree: max - min < 1,
+      spread: max - min < 1 ? null : { min, max },
     });
   }
   // 연도 있는 것 먼저, 그 안에서 최신순
@@ -4138,13 +4201,13 @@ async function hiringTrace(nm) {
   });
   // 사이트마다 수집 시점과 출처가 달라 같은 항목도 값이 갈린다. 한 곳만 남기고 버리면
   // 어느 값이 맞는지 판단할 근거가 사라진다. 항목·연도별로 모아 서로 대조한다.
-  let finRows = reconcileExtFin(extFin);
+  const dropped = [];
+  let finRows = reconcileExtFin(dropEquityAsProfit(extFin, dropped));
   // ── 산술로 말이 안 되는 값은 싣지 않는다 ──
   // 셀랩메드에서 매출 60.5·72.9·69.9억에 영업이익이 -60·-72·-69억으로 나왔다. 해마다
   // 매출의 거울상이다 — 표의 열이 한 칸 어긋나 매출 숫자를 영업이익 칸에서 읽은 것이다.
   // 한 해만 보면 '큰 영업손실'과 구분이 안 되지만, 여러 해가 나란히 매출과 같으면 파싱 사고다.
   // 당기순이익이 매출을 넘는 것도 마찬가지로 자본총계·자산총계가 섞인 흔적이다.
-  const dropped = [];
   {
     const revBy = new Map();
     finRows.forEach((r) => { if (r.key === '매출액' && r.year) revBy.set(r.year, Math.abs(r.eok)); });
@@ -5007,6 +5070,7 @@ function productLineBlock(report) {
 }
 function refreshProductLines(report) {
   if (currentReport !== report) return;
+  if (typeof sheetSync === 'function') sheetSync(report);
   const old = document.getElementById('prodLines');
   const nb = productLineBlock(report);
   if (!nb) return;
@@ -7147,6 +7211,7 @@ function renderVerdict(report) {
     + `항목마다 붙는 점(●●● ~ ○○○)은 <b>그 값을 어디서 얻었고 얼마나 믿을 수 있는지</b>이고, 판정에는 쓰지 않습니다.`
     + (revF && revF.grade === 'C' ? ` <em>* 매출은 공시가 아닌 외부 기업정보 참고값입니다.</em>` : '')
     + `</div></div></div></div>`;
+  box._chips = chips; box._oks = okBasics;   // 보고서 배치(sheet.js)가 같은 값을 옮겨 적는다
   box.innerHTML = html;
   // 판정 기준 설명은 「!」를 눌러야 보인다
   const fi = box.querySelector('[data-act="vd-foot"]');
@@ -7220,6 +7285,7 @@ function contactHtml(report) {
 function refreshContact(report) {
   const box = document.querySelector('[data-vd-contact]');
   if (box && currentReport === report) box.innerHTML = contactHtml(report);
+  if (typeof sheetSync === 'function') sheetSync(report);
 }
 
 // 종합판정 판단 기준 — 등급이 어떻게 나왔는지 이 업체의 실제 숫자로 보여 준다.
@@ -7457,6 +7523,7 @@ function refreshVisitChecklist(report, opts = {}) {
   if (!next) return;
   next.id = 'visitChecklist';
   old.replaceWith(next);
+  if (typeof sheetSync === 'function') sheetSync(report);
   // 연속으로 여러 건 적는 경우가 많아, 추가 직후에는 입력창을 열어둔 채 커서를 되돌린다
   if (opts.keepAddOpen) {
     const d = next.querySelector('#vcAdd');
@@ -7500,8 +7567,9 @@ function renderVisitChecklist(report) {
   // 어디서 나온 이야기인지(출처)를 첫 칸에 세워 신뢰도를 바로 가늠하게 한다.
   const SRC_CLS = { 기준정보: 'off', 웹기반: 'web', 기타: 'etc' };
   const seenRecallAnchor = { used: false };
+  const sheet = typeof sheetOn === 'function' && sheetOn();
   const rowHtml = (it) => {
-    const k = checkKeyOf(it);
+    const k = checkKeyOf(it), sx = sheet ? sheetCheckText(it) : null;
     if (it.mine && it.id === _editingCheck) {
       return `<div class="vr vc-editing" data-id="${esc(it.id)}"><div class="vc-form">`
         + `<input type="text" class="vc-ed-text" maxlength="200" value="${esc(it.text || '')}">`
@@ -7520,10 +7588,10 @@ function renderVisitChecklist(report) {
     const anchor = isRecall && !seenRecallAnchor.used ? ((seenRecallAnchor.used = true), ' id="vcRecall"') : '';
     return `<div class="vr${on ? ' vc-done' : ''}${isRecall ? ' vr-recall' : ''}" data-key="${esc(k)}"${anchor}>`
       + `<input type="checkbox" class="vr-ck" id="vc-${esc(k)}"${on ? ' checked' : ''} aria-label="확인 완료">`
-      + `<span class="vr-src vr-src-${SRC_CLS[src] || 'etc'}">${esc(src)}</span>`
+      + `<span class="vr-src vr-src-${SRC_CLS[src] || 'etc'}">${esc(sx ? sx.s : src)}</span>`
       + `<span class="vr-pri vc-pri-${esc(it.pri)}">${esc(PRI_LABEL[it.pri] || it.pri)}</span>`
-      + `<span class="vr-cat">${esc(it.cat || '기타')}</span>`
-      + `<div class="vr-body"><label for="vc-${esc(k)}"${it.thin && (it.why || it.ins) ? ` title="${esc([it.why, it.ins].filter(Boolean).join(' / '))}"` : ''}>${esc(it.text)}</label>`
+      + `<span class="vr-cat">${esc(sx ? String(it.cat || '기타').replace('기준정보', '대조').replace('직접추가', '직접') : it.cat || '기타')}</span>`
+      + `<div class="vr-body"><label for="vc-${esc(k)}"${it.thin && (it.why || it.ins) ? ` title="${esc([it.why, it.ins].filter(Boolean).join(' / '))}"` : ''}>${esc(sx ? sx.t : it.text)}</label>${sx && sx.full ? `<span class="vc-full">${esc(sx.full)}</span>` : ''}`
       // 자료가 없어서 나온 항목은 근거·해설 줄을 접는다(내용은 제목 툴팁으로 남긴다)
       + (it.why && !it.thin ? `<span class="vc-why">${ic('clip')}${esc(it.why)}</span>` : '')
       + (it.ins && !it.thin ? `<span class="vc-ins">${ic('bulb')}${esc(it.ins)}</span>` : '')
@@ -7608,6 +7676,7 @@ function renderVisitChecklist(report) {
       toggleChecked(vid, row.dataset.key, cb.checked);
       row.classList.toggle('vc-done', cb.checked);
       vcProgPaint(box);
+      if (sheet) sheetSync(report, ['top', 'check']);
       if (currentReport === report) snapSave(report);   // 비교 카드의 방문 준비 %도 같이
       const ring = document.querySelector('details.rsec[data-fold="check"] [data-vc-ring]');
       if (ring) {
@@ -8356,20 +8425,25 @@ function renderAreaTab(report) {
     // 면적과 입지·부지는 한 카드로 — 건물 칸 아래에 용도지역·도로·공시가·증설 여력과 주소 대조를 잇는다
     const areaPlace = { html: area.html + (placePart.titled ? placePart.html : `<h4 class="at-sub">입지 · 부지</h4>${placePart.html}`),
       src: [...area.src, ...placePart.src], badge: `${area.badge || ''}${placePart.badge || ''}` };
-    wrap.innerHTML = `<div class="at-head">${headHtml()}</div>`
+    // 대기 + 폐수를 한 카드로 — 둘 다 '실제로 설비를 돌린다'는 근거다
+    const envPart = () => {
+      const wat = waterSecHtml(M);
+      const W = WATER_ON ? M.water : null;
+      const wSrc = W ? [`전국폐수배출사업장표준데이터(공공데이터포털 · 지자체 제공 · 주간 색인 ${esc(String(W.builtAt || '').slice(0, 10))}) — 상호·주소·업종만 있고 배출량·종별은 없습니다. 자료를 낸 시군구 ${W.instN}곳, ${(W.total || 0).toLocaleString()}개 사업장`,
+        '제조소 주소 대조: 도로명(또는 지번)이 같고 관할 시군구가 같을 때만 같은 곳으로 봅니다',
+        '제조량 환산: 폐수 10톤 → 제조 약 2톤(1/5) · 한 달 = 하루 × 가동일 ÷ 12(가동일은 대기 신고값, 없으면 월 22일)'] : [];
+      const body = W ? `${air ? `<h4 class="at-sub">대기 배출시설</h4>${air}` : ''}${wat}` : air;
+      return body ? { html: body, src: [...airSrc, ...wSrc], title: W ? '대기·폐수' : '대기배출' } : null;
+    };
+    if (typeof sheetOn === 'function' && sheetOn()) {
+      const miss = B ? '' : sumHtml();
+      wrap.innerHTML = sheetArea({ B, parts, ui, curAddr, siteKey, sites: sitesAll, edited: !!(ov && ov.addr), headHtml: headHtml(), unitHtml: unitHtml(), warnHtml: warnHtml(), bldgHtml: bldgHtml(), lotsHtml: lotsHtml(),
+        asks: sg ? sgScaleAsks(B) : '', missHtml: miss, areaSrc: areaSrc(), place, cmp: cmpPart, truck: tk, air: envPart() });
+    } else wrap.innerHTML = `<div class="at-head">${headHtml()}</div>`
       + cat('area', '면적 · 입지', areaPlace)
       + cat('cmp', '3D 규모 비교', cmpPart)
       + cat('truck', '물류 · 화물차 입차', tk)
-      + (() => {
-        // 대기 + 폐수를 한 카드로 — 둘 다 '실제로 설비를 돌린다'는 근거다
-        const wat = waterSecHtml(M);
-        const W = WATER_ON ? M.water : null;
-        const wSrc = W ? [`전국폐수배출사업장표준데이터(공공데이터포털 · 지자체 제공 · 주간 색인 ${esc(String(W.builtAt || '').slice(0, 10))}) — 상호·주소·업종만 있고 배출량·종별은 없습니다. 자료를 낸 시군구 ${W.instN}곳, ${(W.total || 0).toLocaleString()}개 사업장`,
-          '제조소 주소 대조: 도로명(또는 지번)이 같고 관할 시군구가 같을 때만 같은 곳으로 봅니다',
-          '제조량 환산: 폐수 10톤 → 제조 약 2톤(1/5) · 한 달 = 하루 × 가동일 ÷ 12(가동일은 대기 신고값, 없으면 월 22일)'] : [];
-        const body = W ? `${air ? `<h4 class="at-sub">대기 배출시설</h4>${air}` : ''}${wat}` : air;
-        return cat('air', W ? '환경 · 대기 · 폐수' : '환경 · 대기배출', body ? { html: body, src: [...airSrc, ...wSrc] } : null);
-      })();
+      + (() => { const e = envPart(); return cat('air', e && e.title === '대기·폐수' ? '환경 · 대기 · 폐수' : '환경 · 대기배출', e); })();
     ui.painted = true;
     if (s3) sgBind3d(wrap, s3.D, nm);
     { const slot = wrap.querySelector('[data-slot="cmp"]'); const cmp = slot ? renderAreaCompare(report) : null; if (cmp) slot.appendChild(cmp); }
@@ -8623,6 +8697,7 @@ function render(report, opts = {}) {
   if (fromLoading) { root.classList.remove('rp-in'); void root.offsetWidth; root.classList.add('rp-in'); }
 
   const m = report.meta;
+  repairExtProfit(report);
   // 예전에 저장한 리포트 — 오피스형 건물 입주 판단이 없으면 남은 주소 글로 다시 판단하고 면적 칸도 고친다
   if (m && m.live && m.bld && m.bld.arch && m.bld.unit === undefined && typeof unitTenantOf === 'function') {
     m.bld.unit = unitTenantOf(unitTextsFor(m.bld.queried || m.visit_addr, [m.bld.queried, ...reportUnitTexts(report)]), m.bld);
@@ -9051,7 +9126,11 @@ function render(report, opts = {}) {
   }
 
   // 리포트 내용을 '사전검증 리포트' 탭으로 감싸고 옆에 '근처 업체' 탭을 붙인다(nearby.js)
+  // 보고서 배치(sheet.js) — 구분 | 확인 결과 줄로 다시 놓는다. 못 놓으면 위에서 그린 예전 배치가 그대로 남는다
+  let band = null;
+  if (typeof sheetLayout === 'function') { try { band = sheetLayout(root, report, actions); } catch (e) { console.error('[배치]', e); } }
   if (typeof mountReportTabs === 'function') mountReportTabs(root, report, actions, areaTab);
+  if (band) sheetAfterTabs(root, band, actions);
 
   // 조회 리포트 저장 — 새로고침/재방문 시 복원용 (새 조회 전까지 유지)
   saveLastReport(report);

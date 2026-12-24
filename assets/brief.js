@@ -177,6 +177,7 @@ function capSumEl(report) {
   return w.firstElementChild;
 }
 function refreshBrief(report) {
+  if (typeof sheetSync === 'function') sheetSync(report);
   if (typeof currentReport !== 'undefined' && currentReport !== report) return;
   const old = document.getElementById('capSum');
   const nb = capSumEl(report);

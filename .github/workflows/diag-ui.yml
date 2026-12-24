@@ -51,7 +51,7 @@ jobs:
             const state = () => page.evaluate(() => {
               const vis = (s) => { const e = document.querySelector(s); return !!(e && e.offsetParent !== null); };
               return JSON.stringify({ cands: document.querySelectorAll('.cand').length, loading: vis('.cand-load') || vis('.ld-spin') || vis('#loading'),
-                report: !!(typeof currentReport !== 'undefined' && currentReport), title: (document.querySelector('.vd-title h2') || {}).textContent || '',
+                report: !!(typeof currentReport !== 'undefined' && currentReport), title: (document.querySelector('.vd-title h2, .sh-top h1') || {}).textContent || '',
                 err: [...document.querySelectorAll('.err, .error, .warnbox, .gr-empty, .notice')].map((e) => e.textContent.trim().slice(0, 120)).filter(Boolean).slice(0, 3),
                 main: (document.querySelector('#result, #report, main') || document.body).innerText.replace(/\s+/g, ' ').slice(0, 300) });
             });

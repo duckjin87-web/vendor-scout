@@ -56,11 +56,32 @@ const sgM = (o) => { const kx = Math.cos(o[1] * Math.PI / 180) * 111320, ky = 11
 const sgArea = (pts) => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
 const sgKm = (a, b) => { const R = 6371, d = (x) => x * Math.PI / 180; const h = Math.sin(d(b.lat - a.lat) / 2) ** 2 + Math.cos(d(a.lat)) * Math.cos(d(b.lat)) * Math.sin(d(b.lng - a.lng) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 
-// 한 지점의 필지·용도·건물 — pt {lng,lat}
-async function sgSiteAt(pt) {
+// 건축물대장 필지의 고유번호(PNU) — 대장 키 '시군구+법정동(10)-대지구분-본번-부번'에서 만든다(대장 0=대지·1=산 → PNU 1·2)
+// 도로명·건물명으로 이어진 필지는 키에 부번이 없어 대장 지번 글자('도당동 183-5')에서 본번·부번을 읽는다
+const sgPnuOf = (p) => {
+  const k = String((p && p.key) || '').match(/^(\d{10})-([01])-/), j = String((p && p.jibun) || '').match(/(\d{1,4})(?:-(\d{1,4}))?\s*(?:번지)?\s*$/);
+  return k && j ? `${k[1]}${Number(k[2]) + 1}${j[1].padStart(4, '0')}${(j[2] || '0').padStart(4, '0')}` : null;
+};
+const sgPnus = (B) => (!B || !B.arch ? [] : [...new Set([B, ...(B.parts || [])].map(sgPnuOf).filter(Boolean))]);
+// 지도에서 받은 필지가 대장의 필지와 다른 땅인지 — 지번도 다르고 넓이도 크게 다를 때만 다른 땅으로 본다.
+// 도로명 좌표는 길 쪽 이웃 필지에 떨어질 수 있다(한국콜마 부천: 대장은 도당동 183-5 1,305평 1동인데 좌표는 옆 땅 181에 떨어져 24동·마당 6,615평이 나왔다)
+function sgWrongLot(S, B) {
+  const ps = sgPnus(B), P = S && S.parcel;
+  if (!ps.length || !P || !P.pnu || ps.includes(String(P.pnu))) return false;
+  if (!P.ring || !B.plat) return true;
+  const a = sgArea(P.ring.map(sgM(sgCentroid(P.ring))));
+  return a > B.plat * 1.4 || a < B.plat * 0.6;
+}
+
+// 한 지점의 필지·용도·건물 — pt {lng,lat}. 대장 필지번호(pnu)를 알면 그 필지를 먼저 찾고, 없을 때만 좌표가 떨어진 필지를 쓴다
+async function sgSiteAt(pt, pnu) {
+  const lot = { op: 'data', data: 'LP_PA_CBND_BUBUN', size: '1', geometry: 'true', attribute: 'true', crs: 'EPSG:4326' };
+  let pf = null;
+  if (pnu) pf = sgFeats(await sgVw({ ...lot, attrFilter: `pnu:=:${pnu}` }).catch(() => null))[0] || null;
+  const own = pf && sgRing(pf.geometry);
+  if (own) { const c = sgCentroid(own); pt = { ...pt, lng: c[0], lat: c[1] }; } else pf = null;
   const P = `POINT(${pt.lng} ${pt.lat})`;
-  const pj = await sgVw({ op: 'data', data: 'LP_PA_CBND_BUBUN', geomFilter: P, size: '1', geometry: 'true', attribute: 'true', crs: 'EPSG:4326' });
-  const pf = sgFeats(pj)[0];
+  if (!pf) pf = sgFeats(await sgVw({ ...lot, geomFilter: P }))[0];
   const parcel = pf ? { pnu: pf.properties.pnu, addr: String(pf.properties.addr || '').replace(/\s+/g, ' ').trim(), jiga: Number(pf.properties.jiga) || null,
     gosi: `${pf.properties.gosi_year || ''}${pf.properties.gosi_month ? `-${pf.properties.gosi_month}` : ''}`, ring: sgRing(pf.geometry) } : null;
   let uses = [];
@@ -180,7 +201,7 @@ function sgYard(g) {
 // 3D 그림과 마당 계산이 같은 모형을 쓴다(그림에 보이는 건물이 마당 계산에서도 빠진다).
 const _sgMineMemo = new WeakMap();
 function sgMineModel(S, B) {
-  if (!S || !(S.bldgs || []).length) return null;
+  if (!S || !(S.bldgs || []).length || sgWrongLot(S, B)) return null;
   // 대장 동 — 이 필지 동만(여러 필지를 합친 대장이면 지번으로 거른다. 지번이 없는 동은 남긴다)
   const tail = String((S.parcel && S.parcel.addr) || '').trim().split(/\s+/).slice(-2).join(' ');
   const multi = B && B.parts && B.parts.length > 1;
@@ -253,12 +274,15 @@ function sgEnsure(report, opt) {
   // 실패한 결과(점검·장애)는 10분, 부분 실패는 1분(최대 3번)이 지나면 다시 받는다 — 예전엔 실패가 리포트에 저장돼 복구 뒤에도 계속 빠졌다
   if (M.geo && M.geo.err && (force || Date.now() - (M.geo.at || 0) > 10 * 60 * 1000)) delete M.geo;
   if (M.geo && sgGeoPartial(M.geo) && (force || ((M.geoTry || 0) < 3 && Date.now() - (M.geo.at || 0) > 60 * 1000))) delete M.geo;
+  // 대장과 다른 땅의 필지를 받아 둔 결과(예전 저장본 포함)는 대장 필지번호로 한 번 다시 받는다
+  const wrong = (G) => !!(G && G.site && !G.lotTried && sgWrongLot(G.site, M.bld));
+  if (M.geo && getProxy() && wrong(M.geo)) delete M.geo;
   if (!M.live || M.geo || !getProxy()) return;
   const key = M.vendor_id || M.vendor_name;
   const addr = (M.bld && M.bld.queried) || M.visit_addr || '';
   // 같은 업체·같은 주소를 방금 받았으면 그대로 쓴다(다시 검색해도 브이월드를 또 부르지 않는다)
   const prev = _sgDone.get(key);
-  if (prev && prev.geo.addr === addr && Date.now() - prev.geo.at < 30 * 60 * 1000 && !prev.geo.err && !sgGeoPartial(prev.geo)) {
+  if (prev && prev.geo.addr === addr && Date.now() - prev.geo.at < 30 * 60 * 1000 && !prev.geo.err && !sgGeoPartial(prev.geo) && !wrong(prev.geo)) {
     M.geo = JSON.parse(JSON.stringify(prev.geo)); sgPatchCross(report); return;
   }
   // 앞선 조회가 아직 진행 중이면 끝난 뒤 지금 리포트로 다시 그린다 — 예전엔 그냥 돌아가 버려,
@@ -270,9 +294,9 @@ function sgEnsure(report, opt) {
     if (!pt && M.visit_coord) pt = { lng: M.visit_coord.lng, lat: M.visit_coord.lat, src: '카카오' };
     if (!pt) { M.geo = { err: _sgMaint ? '브이월드 서비스 점검 중' : '공장 주소를 좌표로 바꾸지 못했습니다', at: Date.now() }; return; }
     const [site, ref, addrs] = await Promise.all([
-      sgSiteAt(pt), sgRefSite(M.ref_point).catch(() => null), sgAddrCheck(M, pt, addr).catch(() => []),
+      sgSiteAt(pt, sgPnus(M.bld)[0]), sgRefSite(M.ref_point).catch(() => null), sgAddrCheck(M, pt, addr).catch(() => []),
     ]);
-    M.geo = { at: Date.now(), addr, src: pt.src, site, ref, addrs };
+    M.geo = { at: Date.now(), addr, src: pt.src, site, ref, addrs, ...(sgPnus(M.bld).length ? { lotTried: true } : {}) };
     if (!site && _sgMaint) M.geo = { err: '브이월드 서비스 점검 중', at: Date.now() };
   })().catch((e) => {
     // 키 미설정·차단은 조용히 넘어간다(탭은 예전처럼 동작)
@@ -296,6 +320,7 @@ function sg3dWhy(report, B) {
   if (G.err) return { text: `부지·건물 윤곽을 받지 못했습니다 — ${G.err}` };
   if (!G.ref || !(G.ref.bldgs || []).length) return { text: `비교 기준(한국콜마 세종) 건물 윤곽을 받지 못했습니다${G.ref && G.ref.bldErr ? ` — ${G.ref.bldErr}` : ''}.` };
   if (G.site && G.site.bldErr) return { text: `이 공장의 건물 윤곽 조회가 실패했습니다 — ${G.site.bldErr}` };
+  if (G.site && sgWrongLot(G.site, B)) return { text: `지도의 필지(${(G.site.parcel && G.site.parcel.addr) || '지번 미상'})가 건축물대장 필지(${B.jibun || ''})와 달라 실제 모양 비교는 하지 않습니다. 대장 면적의 육면체로 비교합니다.`, none: !!G.lotTried };
   if (G.site && !(G.site.bldgs || []).length) return { text: '지도(브이월드 도로명주소 건물)에 이 필지의 건물 윤곽이 없습니다 — 육면체로만 비교합니다.', none: true };
   return null;
 }
