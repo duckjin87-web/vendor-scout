@@ -48,12 +48,16 @@ jobs:
           await until('심층분석', () => currentReport._siteDeep && !currentReport._siteDeep.loading, 60000);
           const deep = () => page.evaluate(() => { const s = currentReport._siteDeep; if (!s) return '없음'; const d = s.data || {}; return JSON.stringify({ base: s.base, err: s.err, harvest: s.harvest, pages: s.pages, ocrCands: (s.ocrCands || []).map((c) => c.url.slice(-70)), ocr: s.ocr && { tried: s.ocr.tried, read: s.ocr.read, found: s.ocr.found, imgs: s.ocr.imgs.map((x) => `${x.file}(${x.conf}) ${x.text.slice(0, 160)}`) }, data: { ...d, termSrc: undefined, termPages: undefined } }); });
           n('심층 ' + await deep());
-          const run = await page.$('.sd-ocr-run');
+          await page.waitForTimeout(3000);
+          if (await page.evaluate(() => currentReport._siteDeep && currentReport._siteDeep.ocrBusy)) { await until('자동 OCR', () => { const s = currentReport._siteDeep; return s && (s.ocr || s.ocrErr) && !s.ocrBusy; }, 150000); n('OCR 후 ' + await deep()); }
+          const run = await page.evaluate(() => !!(currentReport._siteDeep && currentReport._siteDeep.ocr)) ? null : await page.$('.sd-ocr-run');
           if (run) { await run.evaluate((e) => e.click()); await until('OCR', () => { const s = currentReport._siteDeep; return s && (s.ocr || s.ocrErr) && !s.ocrBusy; }, 150000); n('OCR 후 ' + await deep()); }
           n('연락처칸 ' + await page.evaluate(() => [...document.querySelectorAll('[data-vd-contact]')].map((e) => e.innerText).join('|')));
+          n('인증서 ' + await page.evaluate(() => JSON.stringify(((currentReport._siteDeep || {}).data || {}).certDocs || [])));
+          n('제조근거 ' + await page.evaluate(() => { const m = typeof mfgEvidence === 'function' ? mfgEvidence(currentReport) : null; return m ? `${m.label} / ` + m.list.map((x) => `${x.st}:${x.k}=${x.v}`).join(' ; ') : '없음'; }));
           await page.evaluate(() => { const b = document.querySelector('[data-sh-more="hp"][data-sh-flip="1"]'); if (b) b.click(); }); await page.waitForTimeout(600);
           const row = await page.evaluateHandle(() => { const l = document.querySelector('[data-sh-live="hp"]'); return l && l.closest('.sh-row, .sh-full'); });
-          const el = row.asElement(); if (el) { n('화면 ' + await el.innerText()); await el.screenshot({ path: 'out/hp.jpg', type: 'jpeg', quality: 60 }); }
+          const el = row.asElement(); if (el) { n('화면 ' + await el.innerText()); await el.screenshot({ path: 'out/hp.jpg', type: 'jpeg', quality: 60 }); const bin = (await el.screenshot({ type: 'jpeg', quality: 45 })).toString('base64'); if (bin.length < 400000) for (let i = 0; i < bin.length; i += 6000) console.log('IMG| ' + bin.slice(i, i + 6000)); }
           await b.close();
           JS
           node d.mjs
