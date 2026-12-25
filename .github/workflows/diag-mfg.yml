@@ -1,0 +1,35 @@
+name: Diagnose manufacturing evidence sources
+
+# 제조 여부 근거로 쓸 만한 자료(공장등록 시설·생산, 건물 전기·가스 사용량, 대기배출)가 우리 키로 실제로 어떤 값을 주는지 확인한다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      names: { description: '업체명 JSON 배열', required: true, type: string, default: '["코스맥스","필코코스팜","비앤씨화장품","코스크리에타","코스메카코리아"]' }
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Probe
+        env:
+          KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          NAMES: ${{ inputs.names }}
+        run: |
+          cat > d.mjs <<'JS'
+          const K = process.env.KEY, hide = (t) => String(t).split(K).join('***').split(encodeURIComponent(K)).join('***').replace(/\s+/g, ' ');
+          const get = async (b, q) => { try { const r = await fetch(`${b}?${new URLSearchParams({ serviceKey: K, numOfRows: '5', pageNo: '1', ...q })}`, { signal: AbortSignal.timeout(25000) }); return `HTTP ${r.status} ${hide(await r.text()).slice(0, 1700)}`; } catch (e) { return `ERR ${hide(e.message)}`; } };
+          const F = 'https://apis.data.go.kr/B550624/fctryRegistInfo/', E = 'https://apis.data.go.kr/1613000/BldEngyHubService/';
+          const jobs = [];
+          for (const n of JSON.parse(process.env.NAMES)) for (const op of ['getFctryPrdctnService_v2', 'getFctryFcltyService_v2', 'getFctryBassService_v2']) jobs.push([`${op} ${n}`, () => get(F + op, { type: 'json', cmpnyNm: n })]);
+          // 화성시 향남읍(코스맥스 공장), 천안 풍세면(비앤씨) 지번으로 전기·가스
+          for (const op of ['getBeElctyUsgInfo', 'getBeGasUsgInfo']) for (const [l, q] of [['41590/25321', { sigunguCd: '41590', bjdongCd: '25321', useYm: '202506' }], ['44131/33025', { sigunguCd: '44131', bjdongCd: '33025', useYm: '202506' }], ['28200 고잔', { sigunguCd: '28200', bjdongCd: '10600', useYm: '202506' }]]) jobs.push([`${op} ${l}`, () => get(E + op, { _type: 'json', ...q })]);
+          const out = await Promise.all(jobs.map(async ([l, f]) => `### ${l}\n${await f()}`));
+          console.log(out.join('\n'));
+          JS
+          node d.mjs
