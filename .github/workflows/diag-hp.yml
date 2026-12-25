@@ -24,14 +24,14 @@ jobs:
           SITE: ${{ inputs.site }}
           NAME: ${{ matrix.name }}
         run: |
-          npm i -s playwright@1.56.1 2>&1 | tail -2
-          (sudo apt-get install -y -qq fonts-noto-cjk >/dev/null 2>&1 &) ; npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i -s playwright@1.56.1 2>&1 | tail -2
+          (sudo apt-get update -qq && sudo apt-get install -y -qq fonts-nanum) >/dev/null 2>&1 || true
           mkdir -p out
           cat > d.mjs <<'JS'
           import { chromium } from 'playwright';
           const n = (t) => { const s = String(t).replace(/\r?\n/g, ' ⏎ '); for (let i = 0; i < Math.min(s.length, 14000); i += 3500) console.log('HP| ' + s.slice(i, i + 3500)); };
           const site = process.env.SITE.replace(/\/$/, ''), [name, pick] = process.env.NAME.split('|');
-          const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 1280, height: 900 } });
+          const b = await chromium.launch({ channel: 'chrome' }); const page = await b.newPage({ viewport: { width: 1280, height: 900 } });
           page.on('pageerror', (e) => n('pageerror ' + e.message));
           page.on('response', (r) => { if (r.status() >= 400) n(`http ${r.status()} ${decodeURIComponent(r.url()).replace(site, '').slice(0, 170)}`); });
           await page.goto(site + '/'); await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s + '/api/proxy'); }, site);
