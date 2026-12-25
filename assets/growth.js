@@ -21,7 +21,7 @@ const GR = {
 const growthState = { data: null, period: 'score', scMin: 0, scLead: false, sort: 'net', onlyCos: false, hideTemp: true, open: null, err: null, req: null };
 const GR_ACTIONS = 'https://github.com/duckjin87-web/vendor-scout/actions/workflows/growth.yml';
 const grWhen = (iso) => { if (!iso) return ''; const t = new Date(iso); return `${t.getMonth() + 1}월 ${t.getDate()}일 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
-// 조회 요청 줄 — 집계는 자동으로 돌지 않고 이 버튼(또는 GitHub Actions 화면)으로만 돈다
+// 조회 요청 줄 — 집계는 매일 아침 자동으로 돌고, 이 버튼은 지금 바로 확인할 때 쓴다
 // meta: 버튼 아래 줄 — 기본은 국민연금 집계 시각, 명단 변동 패널은 자기 집계 시각을 넘긴다
 function grReqHtml(st, meta) {
   const d = st.data || {}, q = st.req || {};
@@ -63,6 +63,17 @@ function grRows(st, per = grPer(st.period)) {
     .filter((r) => r.net != null && r.net >= GR.MIN_NET && ((r.rate != null && r.rate >= per.rate) || r.net >= GR.BIG_NET))
     // 증가율 순으로 볼 때 비교 시점 인원이 몇 명 안 되는 곳(1→4명 +300%)이 맨 위를 차지하지 않게 소규모는 뒤로
     .sort((a, c) => (st.sort === 'rate' ? ((a.base < GR.SMALL_BASE) - (c.base < GR.SMALL_BASE)) || (c.rate ?? 0) - (a.rate ?? 0) : 0) || c.net - a.net || (c.rate ?? 0) - (a.rate ?? 0));
+}
+// 지난달 집계(한 달 앞선 기준월)에서도 급증 기준을 넘었는지 — 13개월 안에서 비교할 수 있는 기간만
+function grFresh(st, per) {
+  const d = st.data, L = d.months.length - 1, B = L - per.back - 1;
+  if (B < 0) return null;
+  return (r) => {
+    const cur = r.s[L - 1], base = r.s[B];
+    if (cur == null || base == null) return true;
+    const net = cur - base;
+    return !(net >= GR.MIN_NET && ((base > 0 && net / base >= per.rate) || net >= GR.BIG_NET));
+  };
 }
 const grPct = (x) => (x == null ? '—' : `${x >= 0 ? '+' : ''}${x >= 10 ? '999↑' : Math.round(x * 100)}%`);
 const grWon = (n) => (n >= 1e8 ? `${(n / 1e8).toFixed(1)}억` : `${Math.round(n / 1e4).toLocaleString()}만`);
@@ -158,18 +169,20 @@ function grHtml(st) {
       + grLine(T, d.months, { cmp: B, title: '제조업 허가 업체 전체 가입자 추이' }) + '</div>';
   }
   const rows = grRows(st);
+  const fresh = grFresh(st, per);
   h += `<div class="gr-tools"><span class="gr-crit">급증 기준(${esc(per.label)}): ${esc(grYm(cmpYm))}보다 ${GR.MIN_NET}명 이상 늘고 증가율 ${Math.round(per.rate * 100)}% 이상 — 또는 ${GR.BIG_NET}명 이상 증가</span>`
     + `<label class="gr-chip"><input type="checkbox" data-gr-opt="onlyCos"${st.onlyCos ? ' checked' : ''}> 국민연금 업종 「화장품 제조업」만</label>`
     + `<label class="gr-chip"><input type="checkbox" data-gr-opt="hideTemp"${st.hideTemp ? ' checked' : ''}> 비정규·일용 사업장 빼기</label>`
     + `<span class="gr-sort">정렬 <button type="button" data-gr-sort="net" aria-pressed="${st.sort === 'net'}">증가 인원</button>`
     + `<button type="button" data-gr-sort="rate" aria-pressed="${st.sort === 'rate'}">증가율</button></span></div>`;
   if (!rows.length) return `${h}<div class="gr-empty">${esc(grYm(cmpYm))} 대비 급증 기준을 넘은 사업장이 없습니다${(d.have || []).includes(cmpYm) ? '' : ` — ${esc(grYm(cmpYm))} 자료가 아직 없습니다`}.</div>`;
-  h += `<p class="gr-count"><b>${rows.length}곳</b>이 ${esc(grYm(cmpYm))} → ${esc(grYm(d.ym))} 사이 급증 기준을 넘었습니다${rows.length > GR.SHOW ? ` — 상위 ${GR.SHOW}곳` : ''}. 줄을 누르면 13개월 추이가 열립니다.</p>`;
+  h += `<p class="gr-count"><b>${rows.length}곳</b>이 ${esc(grYm(cmpYm))} → ${esc(grYm(d.ym))} 사이 급증 기준을 넘었습니다${rows.length > GR.SHOW ? ` — 상위 ${GR.SHOW}곳` : ''}${fresh ? ` · 지난달 집계에는 없던 곳 <b>${rows.filter((r) => fresh(r)).length}곳</b>` : ''}. 줄을 누르면 13개월 추이가 열립니다.</p>`;
   h += `<div class="gr-tw"><table class="gr-tbl${st.anim ? ' anim' : ''}"><thead><tr><th>#</th><th>사업장</th><th>지역</th><th>13개월 추이</th>`
     + `<th class="n">인원 (${esc(grYmS(cmpYm))} → ${esc(grYmS(d.ym))})</th><th class="n">증감</th><th class="n">월 인건비(추정)</th><th></th></tr></thead><tbody>`;
   rows.slice(0, GR.SHOW).forEach((r, i) => {
     const key = `${r.bz6}|${r.nm}`;
     const badges = [
+      fresh && fresh(r) ? '<span class="gr-b sc" title="지난달 집계에서는 급증 기준을 넘지 않았던 곳">새로 오름</span>' : '',
       !r.cos ? `<span class="gr-b" title="국민연금에 등록된 업종">${esc(r.codeNm || '기타 업종')}</span>` : '',
       r.base < GR.SMALL_BASE ? '<span class="gr-b warn" title="비교 시점 인원이 적어 한두 명으로 비율이 크게 움직입니다">소규모</span>' : '',
       r.temp ? '<span class="gr-b warn">비정규·일용</span>' : '',
@@ -228,6 +241,12 @@ function scTile(st) {
 function scBar(r) {
   return `<div class="sc-bar" role="img" aria-label="선행 ${r.lead}점 · 동행 ${r.co}점"><i class="l" style="width:${r.lead}%"></i><i class="c" style="width:${r.co}%"></i></div>`;
 }
+// 지난달 자료 때보다 오르내린 점수
+function scDiff(r, d) {
+  if (!d.base || r.prev == null || r.prev === r.score) return '';
+  const n = Math.round((r.score - r.prev) * 10) / 10;
+  return `<small class="sc-diff${n > 0 ? ' up' : ''}">${r.prev === 0 ? '새로 오름' : n > 0 ? `+${n}` : n}</small>`;
+}
 function scSigs(r, g) {
   const list = r.sig.filter((s) => s.g === g);
   if (!list.length) return '<span class="sc-none">—</span>';
@@ -249,11 +268,15 @@ function scHtml(st) {
   h += `<p class="gr-sub sc-cov">확인 범위 — 제조업 명단 ${d.total.toLocaleString()}곳 중 건축 ${C.bld.toLocaleString()}곳(대장 조회 ${C.bldOk.toLocaleString()}) · 고용·산재 ${C.ins.toLocaleString()}개 사업자 · 기사 ${C.news.toLocaleString()}곳`
     + ` · 매일 ${C.batch}곳씩 갱신 · 국민연금 ${esc(grYm(C.npsYm) || '—')} · CGMP 기준일 ${esc(C.gmpBase || '—')}`
     + `${C.arch && C.arch !== 'on' ? ` · <span class="sc-warn">건축인허가(공사 중) ${esc(C.arch)}</span>` : ''}</p>`;
+  if (d.base) {
+    const up = all.filter((r) => r.score > (r.prev || 0)).length;
+    h += `<p class="gr-sub sc-cov">국민연금 ${esc(grYm(d.base.ym))} 자료 때와 비교 — 점수가 오른 곳 <b>${up.toLocaleString()}곳</b> · 표의 +숫자가 오른 점수입니다</p>`;
+  }
   if (!all.length) return h + '<div class="gr-empty">조건에 맞는 업체가 없습니다.</div>';
   h += `<div class="gr-tw"><table class="gr-tbl sc-tbl${st.anim ? ' anim' : ''}"><thead><tr><th>#</th><th>업체</th><th class="n">점수</th><th>선행 신호 <small>커질 준비</small></th><th>동행 신호 <small>지금 커지는 중</small></th><th></th></tr></thead><tbody>`;
   all.slice(0, SC.SHOW).forEach((r, i) => {
     h += `<tr data-flip="${esc(r.id || r.n)}" style="--i:${Math.min(i, 12)}"><td class="n">${i + 1}</td><td><b>${esc(r.n)}</b><small class="sc-sub">${esc(grRegion(r.a))}${r.p ? ` · 허가 ${esc(r.p.slice(0, 7))}` : ''}</small></td>`
-      + `<td class="n sc-score"><b>${r.score}</b>${scBar(r)}<small>${r.lead} + ${r.co}</small></td>`
+      + `<td class="n sc-score"><b>${r.score}</b>${scBar(r)}<small>${r.lead} + ${r.co}</small>${scDiff(r, d)}</td>`
       + `<td class="sc-sigs">${scSigs(r, 'lead')}</td><td class="sc-sigs">${scSigs(r, 'co')}</td>`
       + `<td class="mk-acts"><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}">사전검증</button>`
       + `${grSaveBtn({ n: r.n, a: r.a, note: `복합 점수 ${r.score}점 · ${r.sig.map((s) => SC.NAME[s.k]).join('·')}`, from: '급성장 신호 · 복합 점수' })}</td></tr>`;

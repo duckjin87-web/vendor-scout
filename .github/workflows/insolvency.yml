@@ -5,13 +5,15 @@ name: Update court insolvency notices (daily)
 on:
   schedule:
     - cron: '23 21 * * *'
+    - cron: '23 5 * * *'      # 아침에 법원 서버 접속이 안 됐을 때 다시
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# 대기열을 growth와 나눠 쓴다 — 한 대기열에는 대기 작업이 하나만 남아, 겹치면 앞의 작업이 취소된다
 concurrency:
-  group: growth
+  group: insolvency
   cancel-in-progress: false
 
 jobs:
@@ -33,6 +35,5 @@ jobs:
           if [ -n "$(git status --porcelain data/court)" ]; then
             git add data/court
             git commit -m "court: 회생·파산 공고 갱신 ($(date -u +%F))"
-            git pull --rebase origin main
-            git push origin HEAD:main
+            for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; [ $i = 3 ] && exit 1; done
           fi

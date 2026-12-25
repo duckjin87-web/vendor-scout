@@ -51,8 +51,7 @@ jobs:
           if [ -n "$(git status --porcelain data/growth)" ]; then
             git add data/growth
             git commit -m "signals: 급성장 복합 점수 갱신 ($(date -u +%F))"
-            git pull --rebase origin main
-            git push origin HEAD:main
+            for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; [ $i = 3 ] && exit 1; done
           else
             echo "변경 없음 — 커밋 생략"
           fi

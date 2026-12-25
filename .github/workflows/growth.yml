@@ -3,12 +3,16 @@ name: Build growth signals (NPS monthly)
 # 급성장 신호 — 국민연금 가입 사업장 월간 파일 + 식약처 제조업 명단으로 화장품 제조업체의 월 순증을 집계해
 # data/growth/latest.json(대시보드용)과 달별 스냅숏을 저장한다. 키는 Secret에만 있고 결과 JSON만 커밋된다.
 
-# 매일 아침(한국 시간 07:13) 포털에 새 달 파일이 올라왔는지 보고, 있으면 집계한다 — 국민연금 파일은 한 달에 한 번
+# 매일 아침(한국 시간 07:13, 실패에 대비해 11:43·15:43·19:43에 다시) 포털에 새 달 파일이 올라왔는지 보고, 있으면 집계한다 — 국민연금 파일은 한 달에 한 번
 # 공개되므로 결과적으로 월 1회 갱신이며, 공개 후 하루 안에 반영된다. 포털 파일이 지난번과 같으면 바로 끝난다.
 # 대시보드의 「최신 자료 확인」 버튼(프록시 growthRefresh, 토큰이 있을 때)이나 GitHub 화면의 Run workflow로도 돈다.
 on:
   schedule:
     - cron: '13 22 * * *'
+    # 아침에 포털 접속이 안 됐을 때 다시 — 새 파일이 없으면 바로 끝난다(채용·명단은 아침 한 번만)
+    - cron: '43 2 * * *'
+    - cron: '43 6 * * *'
+    - cron: '43 10 * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -34,12 +38,20 @@ jobs:
         with:
           node-version: '20'
       - name: Build
+        id: nps
         env:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
           FORCE: ${{ inputs.force }}
-        run: node scripts/build-growth.mjs
+        run: |
+          before=$(node -p "require('./data/growth/latest.json').ym" 2>/dev/null || echo none)
+          code=0; node scripts/build-growth.mjs || code=$?
+          after=$(node -p "require('./data/growth/latest.json').ym" 2>/dev/null || echo none)
+          [ "$before" = "$after" ] || echo "newym=1" >> "$GITHUB_OUTPUT"
+          exit $code
+        continue-on-error: true      # 포털이 안 돼도 채용·명단은 갱신한다 — 마지막 단계에서 실패로 표시
       # 채용공고 급등(사람인·고용24 공식 API) — 키가 없으면 사유만 남기고 넘어간다. 국민연금 집계와 따로 실패해도 된다.
       - name: Jobs
+        if: github.event_name != 'schedule' || github.event.schedule == '13 22 * * *'
         continue-on-error: true
         env:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
@@ -48,10 +60,23 @@ jobs:
         run: node scripts/build-jobs.mjs
       # 화장품 제조업 명단 누적 비교(매주 자동으로도 돈다 — makers.yml). 실패해도 다른 집계는 커밋한다.
       - name: Makers
+        if: github.event_name != 'schedule' || github.event.schedule == '13 22 * * *'
         continue-on-error: true
         env:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
         run: node scripts/build-makers.mjs
+      # 새 달 자료가 들어오면 복합 점수도 바로 다시 매긴다(업체 확인은 상위 100곳만)
+      - name: Score
+        if: steps.nps.outputs.newym == '1'
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          SITE: https://vendor-scout-gilt.vercel.app
+          BATCH: '100'
+          TOP: '100'
+          BUDGET_MIN: '15'
+        run: node scripts/build-signals.mjs
       - name: Commit
         run: |
           git config user.name  "github-actions[bot]"
@@ -59,8 +84,12 @@ jobs:
           if [ -n "$(git status --porcelain data/growth)" ]; then
             git add data/growth
             git commit -m "growth: 국민연금·채용공고·제조업 명단 집계 갱신 ($(date -u +%F))"
-            git pull --rebase origin main
-            git push origin HEAD:main
+            for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; [ $i = 3 ] && exit 1; done
           else
             echo "변경 없음 — 커밋 생략"
           fi
+      - name: Report NPS failure
+        if: steps.nps.outcome == 'failure'
+        run: |
+          echo "::error::국민연금 집계 실패 — 다음 예약 실행에서 다시 시도합니다"
+          exit 1

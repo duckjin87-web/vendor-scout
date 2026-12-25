@@ -124,6 +124,17 @@ async function mfdsRegister() {
   return [...seen.values()];
 }
 
+function mfdsFromLedger() {
+  let firms = {};
+  try { firms = JSON.parse(fs.readFileSync(path.join(OUT, 'makers-ledger.json'), 'utf8')).firms || {}; } catch { /* 누적 명단 없음 */ }
+  const seen = new Map();
+  Object.values(firms).filter((r) => !r.g).forEach((r) => {
+    const bz6 = String(r.bz || '').replace(/\D/g, '').slice(0, 6), key = nk(r.n);
+    if (bz6.length === 6 && key) seen.set(`${bz6}|${key}`, { name: r.n, bz6, key });
+  });
+  return [...seen.values()];
+}
+
 // 한 달 파일 → 화장품 대상 사업장만 추린 스냅숏
 function extract(txt, byBz6) {
   const lines = txt.split(/\r?\n/);
@@ -167,7 +178,13 @@ async function main() {
       return;
     }
   } catch { /* 이전 집계 없음 */ }
-  const mfds = await mfdsRegister().catch((e) => { log('식약처 명단 실패', e.message); return []; });
+  // 식약처 API가 안 되는 날에는 누적 명단으로 대조한다 — 빈 명단으로 집계하면 허가 업체가 0곳인 채 한 달을 간다
+  let mfds = await mfdsRegister().catch((e) => { log('식약처 명단 실패', e.message); return []; });
+  if (mfds.length < 2000) {
+    mfds = mfdsFromLedger();
+    notice(`식약처 명단 API 응답이 모자라 누적 명단 ${mfds.length}곳으로 대조합니다`);
+    if (mfds.length < 2000) throw new Error('식약처 제조업 명단을 얻지 못했습니다 — 다음 실행에서 다시 시도합니다');
+  }
   const byBz6 = new Map();
   mfds.forEach((m) => { if (!byBz6.has(m.bz6)) byBz6.set(m.bz6, []); byBz6.get(m.bz6).push(m); });
   const snapPath = (ym) => path.join(OUT, `snap-${ym}.json`);

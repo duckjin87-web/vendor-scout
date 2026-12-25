@@ -10,8 +10,9 @@ on:
 permissions:
   contents: write
 
+# 대기열을 growth와 나눠 쓴다 — 한 대기열에는 대기 작업이 하나만 남아, 겹치면 앞의 작업이 취소된다
 concurrency:
-  group: growth
+  group: rpt
   cancel-in-progress: false
 
 jobs:
@@ -36,8 +37,7 @@ jobs:
           if [ -n "$(git status --porcelain data/rpt)" ]; then
             git add -A data/rpt
             git commit -m "rpt: 기능성화장품 보고품목 색인 갱신 ($(date -u +%F))"
-            git pull --rebase origin main
-            git push origin HEAD:main
+            for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; [ $i = 3 ] && exit 1; done
           else
             echo "변경 없음 — 커밋 생략"
           fi

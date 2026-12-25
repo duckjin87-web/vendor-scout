@@ -22,6 +22,8 @@ const OUT = path.resolve('data/growth');
 const KEY = process.env.DATA_GO_KR_API_KEY;
 const SITE = (process.env.SITE || 'https://vendor-scout-gilt.vercel.app').replace(/\/$/, '');
 const BATCH = Number(process.env.BATCH) || 600;
+// 공공 API가 느린 날 작업 제한 시간(60분)에 걸리면 그날 결과가 통째로 사라진다 — 업체 확인은 여기까지만 하고 저장한다
+const BUDGET = (Number(process.env.BUDGET_MIN) || 35) * 60000;
 const DAY = 864e5;
 const now = Date.now();
 const ymd = (t) => new Date(t).toISOString().slice(0, 10);
@@ -179,6 +181,7 @@ export async function main() {
 
   // ② 대기배출 — 최근 13개월 인허가 + 최근 6개월 수정
   const airBy = { bz: new Map(), nm: new Map() };
+  let airOk = false;            // 못 받은 날은 지난번에 맞춰 둔 결과(S.airSig)를 쓴다 — 아니면 점수가 하루 내려갔다 올라온다
   try {
     const since = (n) => ymd(now - n * DAY).replace(/-/g, '');
     const [nw, md] = await Promise.all([airRecent('LCPMT_YMD', since(395)), airRecent('LAST_MDFCN_PNT', since(183))]);
@@ -193,7 +196,7 @@ export async function main() {
     nw.forEach((r) => put(r, 'new'));
     // 수정 건 중 인허가가 오래된 곳만 '변경' — 갓 허가된 건은 위의 신규로 이미 잡힌다
     md.filter((r) => { const p = iso(r.LCPMT_YMD); return r.DAT_UPDT_SE === 'U' && (!p || ago(p) > 395); }).forEach((r) => put(r, 'mod'));
-    S.air = { at: today, nNew: nw.length, nMod: md.length };
+    S.air = { at: today, nNew: nw.length, nMod: md.length }; airOk = true;
     log(`대기배출 최근 인허가 ${nw.length} · 최근 수정 ${md.length}`);
   } catch (e) { err('air', e); }
 
@@ -207,7 +210,9 @@ export async function main() {
   const queue = [...new Set([...prevTop, ...live.map(([id]) => id).sort((a, b) => lastAt(a) - lastAt(b))])].slice(0, BATCH);
   let nGeo = 0, nBld = 0, nIns = 0, nNews = 0;
   const insDone = new Set();
+  let nLate = 0;
   await pool(queue, 5, async (id) => {
+    if (Date.now() - now > BUDGET) { nLate++; return; }
     const r = firms[id];
     // 건축 — 번지 주소가 있을 때만
     const addr = r.ad || '';
@@ -233,7 +238,8 @@ export async function main() {
     // 뉴스
     try { const x = await news(r.n); S.news[id] = { at: today, ...x }; nNews++; } catch (e) { err('news', e); }
   });
-  log(`이번 확인 ${queue.length}곳 · 주소 변환 ${nGeo} · 건축 ${nBld} · 고용산재 ${nIns} · 뉴스 ${nNews}`);
+  if (nLate) notice(`복합 점수: 응답이 느려 ${nLate}곳은 다음 실행으로 넘김`);
+  log(`이번 확인 ${queue.length - nLate}곳 · 주소 변환 ${nGeo} · 건축 ${nBld} · 고용산재 ${nIns} · 뉴스 ${nNews}`);
 
   // ④ 국민연금(latest.json) — 사업자번호 앞 6자리·상호로 업체에 붙인다
   const G = readJson('latest.json');
@@ -288,7 +294,8 @@ export async function main() {
     const airs = [...(airBy.bz.get(r.bz) || []), ...((airBy.nm.get(nk(r.n)) || []).filter((x) => !r.a || String(x.a).startsWith(String(r.a).split(' ')[0].slice(0, 2))))];
     const an = airs.filter((x) => x.kind === 'new').sort((a, b) => String(b.permit).localeCompare(String(a.permit)))[0];
     const am = airs.filter((x) => x.kind === 'mod').sort((a, b) => String(b.mod).localeCompare(String(a.mod)))[0];
-    if (an) add('lead', 'air', 10, `대기배출시설 신규 설치 ${String(an.permit).slice(0, 7)}${an.cls ? ` · ${an.cls}` : ''}`, an.permit);
+    if (!airOk) { const o = (S.airSig || {})[id]; if (o) add('lead', 'air', o.p, o.t, o.d); }
+    else if (an) add('lead', 'air', 10, `대기배출시설 신규 설치 ${String(an.permit).slice(0, 7)}${an.cls ? ` · ${an.cls}` : ''}`, an.permit);
     else if (am) add('lead', 'air', 5, `대기배출시설 신고 내용 변경 ${String(am.mod).slice(0, 7)}${am.cls ? ` · ${am.cls}` : ''}`, am.mod);
     // 국민연금
     const N = npsBy.get(`${String(r.bz).slice(0, 6)}|${nk(r.n)}`);
@@ -323,6 +330,15 @@ export async function main() {
       site: B && B.site ? B.site : null, seen: { bld: B ? (B.ev ? B.at : `${B.at}:${B.none}`) : null, news: W ? W.at : null, ins: H ? H[H.length - 1][0] : null } };
   });
 
+  if (airOk) S.airSig = Object.fromEntries(rows.map((r) => [r.id, r.sig.find((s) => s.k === 'air')]).filter(([, s]) => s).map(([id, s]) => [id, { p: s.p, t: s.t, d: s.d }]));
+
+  // 지난달 자료 때의 점수와 비교 — 국민연금 기준월이 바뀌면 직전 점수를 기준으로 굳힌다
+  const ym = G ? G.ym : null;
+  if (!S.last) { const o = readJson('signals.json'); if (o && o.rows) S.last = { ym: o.coverage.npsYm, at: o.at, s: Object.fromEntries(o.rows.map((r) => [r.id, r.score])) }; }
+  if (S.last && S.last.ym && ym && S.last.ym !== ym) S.base = S.last;
+  if (S.base) rows.forEach((r) => { r.prev = S.base.s[r.id] || 0; });
+  S.last = { ym, at: today, s: Object.fromEntries(rows.filter((r) => r.score > 0).map((r) => [r.id, r.score])) };
+
   const covered = (k) => live.filter(([id, r]) => (k === 'ins' ? S.ins[r.bz] : S[k][id])).length;
   const ranked = rows.filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.lead - a.lead);
   const doc = {
@@ -330,13 +346,14 @@ export async function main() {
     weights: { lead: 50, co: 50, bld: 25, site: 15, gmp: 10, air: 10, nps: 15, pay: 15, ins: 10, news: 10 },
     coverage: { bld: covered('bld'), bldOk: live.filter(([id]) => S.bld[id] && S.bld[id].ev).length, ins: covered('ins'), news: covered('news'), npsYm: G ? G.ym : null,
       gmpBase, gmpN: S.gmp ? S.gmp.n : null, air: S.air || null, arch: ARCH.on === true ? 'on' : ARCH.why || '확인 전', batch: BATCH },
+    base: S.base ? { ym: S.base.ym, at: S.base.at } : null,
     errs, counts: { any: ranked.length, s30: ranked.filter((x) => x.score >= 30).length, s50: ranked.filter((x) => x.score >= 50).length },
     rows: ranked.slice(0, 400),
   };
   S.at = today;
   fs.writeFileSync(path.join(OUT, 'signals-ledger.json'), JSON.stringify(S));
   fs.writeFileSync(path.join(OUT, 'signals.json'), JSON.stringify(doc));
-  notice(`복합 점수 ${today} · 신호 있는 업체 ${ranked.length}곳(30점↑ ${doc.counts.s30} · 50점↑ ${doc.counts.s50}) · 이번 확인 ${queue.length}곳 · 누적 확인 건축 ${doc.coverage.bld}/${live.length} 고용산재 ${doc.coverage.ins} 뉴스 ${doc.coverage.news}`
+  notice(`복합 점수 ${today} · 신호 있는 업체 ${ranked.length}곳(30점↑ ${doc.counts.s30} · 50점↑ ${doc.counts.s50}) · 이번 확인 ${queue.length - nLate}곳 · 누적 확인 건축 ${doc.coverage.bld}/${live.length} 고용산재 ${doc.coverage.ins} 뉴스 ${doc.coverage.news}`
     + ` · CGMP ${S.gmp ? S.gmp.n : '실패'}(기준 ${gmpBase}) · 대기 신규 ${S.air && S.air.nNew} · 건축인허가 ${doc.coverage.arch}${Object.keys(errs).length ? ` · 오류 ${JSON.stringify(errs)}` : ''}`);
 }
 

@@ -3101,6 +3101,8 @@ details.s3-cov ul { margin: 8px 0 0; padding: 10px 12px 10px 26px; background: v
 .sc-sub { display: block; color: var(--muted); font-size: 12px; }
 .sc-score b { font-size: 20px; display: block; line-height: 1.1; }
 .sc-score small { display: block; color: var(--muted); font-size: 11px; }
+.sc-score small.sc-diff { font-weight: 600; margin-top: 2px; }
+.sc-score small.sc-diff.up { color: var(--gA); }
 .sc-bar { display: flex; width: 72px; height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; margin: 4px 0 2px auto; }
 .sc-bar i { display: block; height: 100%; }
 .sc-bar i.l, .sc-legend i.l { background: var(--accent); }
