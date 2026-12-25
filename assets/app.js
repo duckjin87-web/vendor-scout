@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 296;
+const BUILD = 297;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -1094,8 +1094,9 @@ const CAPA_RULES = [
   { kind: '월 생산능력', re: /(?:월\s*(?:간|평균|최대)?\s*(?:생산량|생산능력|생산|capa|캐파)?\s*[:\-]?\s*)([\d,.]+\s*(?:만|억)?\s*(?:개|ea|EA|톤|t\b|kg|L\b|리터|pcs|병|본))/gi },
   { kind: '일 생산능력', re: /(?:(?:1\s*)?일\s*(?:평균|최대)?\s*(?:생산량|생산능력|생산|capa)?\s*[:\-]?\s*)([\d,.]+\s*(?:만|억)?\s*(?:개|ea|EA|톤|t\b|kg|L\b|리터|pcs|병|본))/gi },
   { kind: '연 생산능력', re: /(?:연\s*(?:간|평균|최대)?\s*(?:생산량|생산능력|생산|capa)?\s*[:\-]?\s*)([\d,.]+\s*(?:만|억)?\s*(?:개|ea|EA|톤|t\b|kg|L\b|리터|pcs|병|본))/gi },
-  { kind: '시간당 생산능력', re: /([\d,.]+\s*(?:개|ea|EA|pcs|병|본)\s*\/\s*(?:시간|hr|h|분|min))/gi },
-  { kind: '시간당 생산능력', re: /(?:시간\s*당|분\s*당|hr당)\s*([\d,.]+\s*(?:만)?\s*(?:개|ea|EA|pcs|병|본))/gi },
+  { kind: '시간당 생산능력', re: /([\d,.]+\s*(?:개|ea|EA|pcs|병|본)\s*\/\s*(?:시간|hr|h|분|min)(?!\s*당))/gi },
+  { kind: '분당 생산속도', re: /분\s*당\s*(?:속도|생산량|생산)?\s*[:：]?\s*([\d,.]+\s*(?:만)?\s*(?:개|ea|EA|pcs|병|본))/gi },
+  { kind: '시간당 생산능력', re: /(?:시간\s*당|hr당)\s*(?:생산량|생산)?\s*[:：]?\s*([\d,.]+\s*(?:만)?\s*(?:개|ea|EA|pcs|병|본))/gi },
   { kind: '설비 용량', re: /([\d,.]+\s*(?:톤|t\b|ton|L\b|리터|kg)\s*(?:짜리|규모|용량)?\s*(?:가마|탱크|유화기|믹서|제조기)?)/gi },
   { kind: '설비 보유 수량', re: /((?:가마|탱크|유화기|충전기|충전\s*라인|생산\s*라인|라인)\s*[\d,.]+\s*(?:기|대|식|개|라인|EA|ea))/gi },
   { kind: '설비 보유 수량', re: /([\d,.]+\s*(?:기|대|식|라인)\s*(?:의\s*)?(?:가마|탱크|유화기|충전기|충전\s*라인|생산\s*라인))/gi },
@@ -1827,14 +1828,17 @@ async function findHomepage(nm, corp, hpHints) {
   // 지역등록: 네이버 지역검색은 사업자 등록정보 기반이라 사업자번호에 준하는 근거로 본다.
   // 지역: 본문에 소재 시·군이 나옴(주소 번지까지는 못 맞춰도 같은 고장의 같은 상호)
   const W = { 사업자번호: 4, 지역등록: 4, 대표번호: 4, 공장등록부: 3, 채용사이트: 3, 상호: 3, 대표자: 3, 주소: 2, 도메인: 2, 제목: 2, 지역: 1, 업종: 1 };
+  // 답이 없는 후보 하나(주소 변형마다 수 초씩)가 전체를 「찾는 중」에 묶어 두지 않게 한다 — 최대 40초,
+  // 본문에서 확실한 근거가 나온 곳이 있으면 나머지는 3초만 더 기다린다
+  let found; const enough = new Promise((r) => { found = () => setTimeout(r, 3000); setTimeout(r, 40000); });
   const scored = await Promise.all(cands.map(async (c) => {
+    const load = (u) => Promise.race([fetchPageSmart(u), enough.then(() => ({ html: '', url: u, err: '응답 없음' }))]);
     // https/http · www 변형을 시도(국내 중소사 홈페이지는 http·www 전용이 흔함)
-    // 답이 없는 후보 하나 때문에 전체가 「찾는 중」에 머물지 않게 40초에서 끊는다
-    let got = await Promise.race([fetchPageSmart(c.url), new Promise((r) => setTimeout(() => r({ html: '', url: c.url, err: '응답 없음' }), 40000))]);
+    let got = await load(c.url);
     // 루트가 프레임셋/스플래시라 내용이 빈약하면 검색결과가 가리킨 실제 내용 페이지도 시도
     if (c.origLink && c.origLink !== c.url) {
       const thin = !got.html || htmlToText(got.html).replace(/\s/g, '').length < 200;
-      if (thin) { const deep = await fetchPageSmart(c.origLink); if (deep.html) got = deep; }
+      if (thin) { const deep = await load(c.origLink); if (deep.html) got = deep; }
     }
     const rawHtml = String(got.html || '');
     const url = got.url || c.url;                 // 실제 열린 주소로 갱신
@@ -1863,6 +1867,7 @@ async function findHomepage(nm, corp, hpHints) {
     // 무게가 다르다. 둘을 갈라 둬야 '본문에 상호가 없는데 확정된' 상황을 잡아낼 수 있다.
     const BODY = new Set(['상호', '대표자', '사업자번호', '주소', '대표번호']);
     const bodyHits = m.filter((k) => BODY.has(k));
+    if (score >= 9 && bodyHits.some((k) => k !== '상호')) found();
     return { ...c, url, matches: m, score, bodyHits, chars: text.length, html: rawHtml };
   }));
   scored.sort((a, b) => b.score - a.score);
