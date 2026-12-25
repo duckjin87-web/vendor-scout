@@ -203,17 +203,34 @@ async function handleImg(url, kind) {
   if (/^(localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|::1$)/i.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) return jsonRes({ error: '내부 호스트 접근 불가' }, 400);
   let up;
   try {
-    up = await fetch(target, { redirect: 'follow', signal: AbortSignal.timeout(15000), headers: {
+    up = await fetch(target, { redirect: 'follow', signal: AbortSignal.timeout(doc ? 45000 : 15000), headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
       'Accept': doc ? 'application/pdf,*/*;q=0.5' : 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8', 'Referer': new URL(target).origin + '/' } });
   } catch (e) { return jsonRes({ error: '이미지 호출 실패', detail: String(e && e.message || e) }, 502); }
   const ct = (up.headers.get('content-type') || '').toLowerCase();
   if (!up.ok) return jsonRes({ error: `이미지 HTTP ${up.status}` }, 502);
   if (doc ? !/^application\/(pdf|octet-stream)/.test(ct) : !/^image\/(png|jpe?g|gif|webp|bmp)/.test(ct)) return jsonRes({ error: doc ? 'PDF 형식 아님' : '이미지 형식 아님', type: ct.slice(0, 40) }, 415);
+  // 회사소개서 PDF는 12MB를 넘는 것이 흔하다(코스크리에타) — 넓은 화면은 max=45까지 요청하고, 받는 대로 흘려보낸다
+  const lim = doc ? Math.min(45, Math.max(1, Number(url.searchParams.get('max')) || 12)) : 4;
+  if (Number(up.headers.get('content-length')) > lim * 1048576) return jsonRes({ error: `파일이 너무 큼(${lim}MB 초과)` }, 413);
+  if (doc && up.body) {
+    const rd = up.body.getReader(), first = await rd.read();
+    if (first.done || new TextDecoder().decode(first.value.slice(0, 5)) !== '%PDF-') { rd.cancel().catch(() => {}); return jsonRes({ error: 'PDF 아님' }, 415); }
+    let n = first.value.byteLength;
+    const out = new ReadableStream({
+      start(c) { c.enqueue(first.value); },
+      async pull(c) {
+        const r = await rd.read(); if (r.done) return c.close();
+        n += r.value.byteLength;
+        if (n > lim * 1048576) { rd.cancel().catch(() => {}); return c.error(new Error('파일이 너무 큼')); }
+        c.enqueue(r.value);
+      },
+      cancel() { rd.cancel().catch(() => {}); },
+    });
+    return new Response(out, { status: 200, headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' } });
+  }
   const buf = await up.arrayBuffer();
-  const lim = doc ? 12 : 4;
   if (buf.byteLength > lim * 1024 * 1024) return jsonRes({ error: `파일이 너무 큼(${lim}MB 초과)` }, 413);
-  if (doc && new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) !== '%PDF-') return jsonRes({ error: 'PDF 아님' }, 415);
   return new Response(buf, { status: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' } });
 }
 async function handleFetchPage(url) {

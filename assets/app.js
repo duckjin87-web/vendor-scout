@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 292;
+const BUILD = 293;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -584,6 +584,11 @@ function pageForward(html, base) {
 }
 // 없는 페이지 안내문 — 200으로 답하는 호스팅이 많아 글자로도 본다. 여태 이 안내문이 '추출 키워드'로 올라왔다
 const GONE_RE = /(페이지를?\s*찾을\s*수\s*(?:가\s*)?없|찾을\s*수\s*없는\s*(?:페이지|주소)|요청하신\s*(?:페이지|주소|URL)|존재하지\s*않는\s*(?:페이지|주소)|page\s*(?:is\s*)?not\s*found|404\s*(?:not\s*found|error)|error\s*404|서비스\s*이용에\s*불편을?\s*드려)/i;
+// 확장자 없이 내려오는 PDF·그림 — 앞부분 표식이나 깨진 글자 비율로 가린다
+function notText(t) {
+  const h = String(t || '').slice(0, 4000);
+  return /^(%PDF-|\uFFFDPNG|GIF8|PK\x03\x04|RIFF)/.test(h) || (h.match(/[\uFFFD\x00-\x08\x0E-\x1F]/g) || []).length > h.length * 0.08;
+}
 function pageGone(p) {
   const st = Number(p && p.status) || 200; if (st >= 400) return true;
   const h = String((p && p.text) || ''), t = `${htmlToText(h)} ${imageAndAttrTexts(h).join(' ')}`;
@@ -748,8 +753,10 @@ function loadPdfJs() {
   });
   return _pdfjsP;
 }
+// 휴대폰·데이터 절약 모드에서는 큰 소개서를 받지 않는다
+const pdfMax = () => (window.matchMedia('(min-width: 768px)').matches && !(navigator.connection && navigator.connection.saveData) ? { max: '45' } : {});
 async function pdfText(href) {
-  const r = await fetch(buildProxyUrl({ service: 'doc', url: href }), { signal: AbortSignal.timeout(30000) });
+  const r = await fetch(buildProxyUrl({ service: 'doc', url: href, ...pdfMax() }), { signal: AbortSignal.timeout(50000) });
   if (!r.ok) return null;
   const buf = await r.arrayBuffer();
   const L = await loadPdfJs();
@@ -779,6 +786,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     [1, /(연구|R&?D|기술|tech|사업|business|수출|export|글로벌|global)/i],
     [1, /(오시는|contact|location|찾아|고객)/i],
   ];
+  const FILE_RE = /\.(pdf|png|jpe?g|gif|webp|svg|bmp|ico|zip|hwpx?|docx?|xlsx?|pptx?|mp4|mov|avi)(\?|#|$)/i;   // 글이 아닌 파일 — 본문으로 읽으면 깨진 글자가 설비·용량으로 잡힌다
   const SKIP_PAGE = /(wp-login|wp-admin|\/login|logout|join|mypage|cart|basket|privacy|policy|terms|agreement|email_?refuse|sitemap)/i, FOREIGN = /\/(en|eng|english|cn|chn|zh|jp|jpn|ja|vn|ru)(\/|$|\.)/i;
   const relRank = (str) => { for (const [w, re] of REL_TIERS) if (re.test(str)) return w; return 0; };
   const seen = new Set([baseUrl.replace(/\/+$/, '')]); let targets = [];
@@ -788,7 +796,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     // 프레임 본문은 주제어와 무관해도 반드시 포함(구형 프레임셋 사이트의 실제 내용)
     if (l.anchor === '프레임 본문') { targets.push(l.href); seen.add(key); continue; }
     let w = Math.max(relRank(l.anchor || ''), relRank(l.href || ''));
-    if (SKIP_PAGE.test(l.href)) continue;
+    if (SKIP_PAGE.test(l.href) || FILE_RE.test(l.href)) continue;
     if (w && !FOREIGN.test(baseUrl) && FOREIGN.test(l.href)) w = 0.5;   // 같은 내용의 외국어 쪽이 한글 설비·인증 쪽의 자리를 빼앗지 않게
     // 게시판 글 하나하나는 보도자료라 사실 추출에 해로우면서 수집 칸만 잡아먹는다 — 목록만 허용
     if (w && !/wr_id=|\bidx=|articleView|view\.php\?/i.test(l.href)) scored.push({ href: l.href, key, w });
@@ -801,7 +809,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     try {
       const u = new URL(sd, baseUrl).href;
       const key = u.replace(/\/+$/, '');
-      if (!seen.has(key)) { targets.unshift(u); seen.add(key); }
+      if (!seen.has(key) && !FILE_RE.test(u)) { targets.unshift(u); seen.add(key); }
     } catch { /* 무시 */ }
   }
   // 그래도 본문이 빈약하면 흔한 회사소개 경로를 추측해 추가 시도
@@ -824,7 +832,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
       .forEach((x) => { const k = x.u.replace(/\/+$/, ''); if (!seen.has(k) && targets.length < 20) { seen.add(k); targets.push(x.u); via.sitemap++; } });
   }
   const fetchAll = (list) => Promise.all(list.map((u) =>
-    proxyOnlyGet('fetchPage', { url: u }).then((p) => (pageGone(p) ? null : { u, h: (p && p.text) || '' })).catch(() => null)));
+    proxyOnlyGet('fetchPage', { url: u }).then((p) => (pageGone(p) || notText(p && p.text) ? null : { u, h: (p && p.text) || '' })).catch(() => null)));
   const pageTexts = [{ u: baseUrl, t: first.text, kind: 'html' }];
   const take = (subs) => subs.forEach((s) => {
     if (s && s.h) { const r = harvestFromHtml(s.h, s.u); rawPages.push(s); if (r.text) { texts.push(r.text); pages.push(s.u); rawHtmls.push(s.h); pageTexts.push({ u: s.u, t: r.text, kind: 'html' }); } }
@@ -837,7 +845,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     if (!s.h || relRank(decodeURIComponentSafe(s.u)) < 2) return;
     extractLinks(s.h, s.u).forEach((l) => {
       const k = l.href.replace(/\/+$/, ''), w = Math.max(relRank(l.anchor || ''), relRank(decodeURIComponentSafe(l.href)));
-      if (w >= 3 && !seen.has(k) && !SKIP_PAGE.test(l.href) && (FOREIGN.test(baseUrl) || !FOREIGN.test(l.href)) && !/wr_id=|\bidx=|articleView|view\.php\?/i.test(l.href) && sameSite(l.href, baseUrl)) { seen.add(k); deeper.push(l.href); }
+      if (w >= 3 && !seen.has(k) && !SKIP_PAGE.test(l.href) && !FILE_RE.test(l.href) && (FOREIGN.test(baseUrl) || !FOREIGN.test(l.href)) && !/wr_id=|\bidx=|articleView|view\.php\?/i.test(l.href) && sameSite(l.href, baseUrl)) { seen.add(k); deeper.push(l.href); }
     });
   });
   if (deeper.length) { const d2 = await fetchAll(deeper.slice(0, 6)); take(d2); via.depth2 = d2.filter((x) => x && x.h).length; }
@@ -1167,7 +1175,7 @@ function ocrCandidates(pages) {
 async function pdfPageImage(href, no) {
   if (!pdfPageImage.d || pdfPageImage.u !== href) {
     pdfPageImage.u = href;
-    pdfPageImage.d = (async () => { const r = await fetch(buildProxyUrl({ service: 'doc', url: href }), { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error('PDF'); const L = await loadPdfJs(); return L.getDocument({ data: new Uint8Array(await r.arrayBuffer()), isEvalSupported: false }).promise; })();
+    pdfPageImage.d = (async () => { const r = await fetch(buildProxyUrl({ service: 'doc', url: href, ...pdfMax() }), { signal: AbortSignal.timeout(50000) }); if (!r.ok) throw new Error('PDF'); const L = await loadPdfJs(); return L.getDocument({ data: new Uint8Array(await r.arrayBuffer()), isEvalSupported: false }).promise; })();
   }
   const doc = await pdfPageImage.d; if (no > doc.numPages) return null;
   const pg = await doc.getPage(no), b = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: Math.min(3, 1700 / b.width) });
@@ -1239,10 +1247,23 @@ const ocrFixIso = (t) => String(t || '').replace(OCR_ISO, 'ISO $1');
 const CERT_DOCS = [
   ['CGMP 적합업소 증명서', /우수\s*화장품\s*제조[^\n]{0,20}품질\s*관리\s*기준[^\n]{0,12}(적합|증명)|CGMP[^\n]{0,20}(적합업소|증명서|certificate)/i],
   ['화장품제조업 등록필증', /화장품\s*제조업\s*등록\s*필?증/], ['화장품책임판매업 등록필증', /화장품\s*(책임\s*판매업|제조판매업)\s*등록\s*필?증/], ['의약외품 제조업 신고서', /의약외품\s*제조업\s*(신고|허가)/],
-  ['벤처기업확인서', /벤처기업\s*확인서/], ['이노비즈 확인서', /기술혁신형\s*중소기업/], ['메인비즈 확인서', /경영혁신형\s*중소기업/], ['기업부설연구소 인정서', /기업부설\s*연구소\s*인정/], ['연구개발전담부서 인정서', /연구개발\s*전담\s*부서/],
+  ['벤처기업확인서', /벤처기업\s*확인서/], ['이노비즈 확인서', /기술\s*혁신형\s*.{0,2}소기업/], ['메인비즈 확인서', /경영\s*혁신형\s*.{0,2}소기업/], ['기업부설연구소 인정서', /기업부설\s*연구소\s*인정/], ['연구개발전담부서 인정서', /연구개발\s*전담\s*부서/],
   ['공장등록증명서', /공장\s*등록\s*(증명|증)/], ['비건 인증서', /vegan[^\n]{0,40}certif|certif[^\n]{0,40}vegan|비건[^\n]{0,10}인증서/i], ['할랄 인증서', /halal[^\n]{0,40}certif|certif[^\n]{0,40}halal|할랄[^\n]{0,10}인증서/i],
   ['상표등록증', /상\s*표\s*등\s*록\s*증|CERTIFICATE OF (?:TRADE|SERVICE) ?MARK/i], ['디자인등록증', /디\s*자\s*인\s*등\s*록\s*증|CERTIFICATE OF DESIGN/i], ['실용신안등록증', /실용신안\s*등록증/], ['특허증', /특\s*허\s*증|CERTIFICATE OF PATENT/i],
 ];
+// 유효기간의 끝 날짜 — 날짜가 하나만 읽혔으면 시작일일 수 있어 만료일로 쓰지 않는다(필코 ISO 45001: 뒤 날짜가 뭉개졌다)
+function certEnd(t) {
+  const at = t.search(/유효\s*기간|만료|valid|expir/i), re = /(20\d\d)\D{0,4}(1[0-2]|0?[1-9])\D{1,4}(3[01]|[12]\d|0?[1-9])(?![\d|IlO])/g;
+  const iso = (m) => `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  if (at < 0) { const m = t.match(/(20\d\d)[.\-/](\d\d)[.\-/](\d\d)\s*[~\-–]?\s*(20\d\d)[.\-/](\d\d)[.\-/](\d\d)/); return m && m[4] > m[1] ? `${m[4]}-${m[5]}-${m[6]}` : null; }
+  const seg = t.slice(at, at + 140), D = [...seg.matchAll(re)];
+  const L = [...new Set(D.map(iso))].sort();
+  if (L.length > 1) return L[L.length - 1];
+  if (!L.length) return null;
+  const rest = seg.slice(D[0].index + D[0][0].length), m = rest.match(/(20\d\d)\D{0,4}(1[0-2]|0?[1-9])(?!\d)/);
+  if (m && m[1] > D[0][1]) return `${m[1]}-${m[2].padStart(2, '0')}`;   // 일(日)만 뭉개진 경우 — 달까지만
+  return /만료|expir|까지|until/i.test(seg.slice(0, D[0].index + D[0][0].length + 6)) ? L[0] : null;
+}
 function readCertDocs(imgs) {
   const out = [];
   imgs.forEach((x) => {
@@ -1250,8 +1271,8 @@ function readCertDocs(imgs) {
     if (!names.length && /(인증서|인증\s*(번호|유효|범위|기관)|인중|certificate|경영\s*시스템)/i.test(t)) names.push(...[...new Set([...t.matchAll(/ISO (\d{4,5})/g)].map((m) => `ISO ${m[1]} 인증서`))]);
     if (!names.length) return;
     const no = (t.match(/제\s*(\d[\d-]{0,18}\d|\d)\s*호/) || [])[1] || null;
-    const at = t.search(/유효\s*기간|만료|valid|expir/i), D = at < 0 ? [] : [...t.slice(at, at + 140).matchAll(/(20\d\d)\D{0,4}(1[0-2]|0?[1-9])\D{1,4}(3[01]|[12]\d|0?[1-9])(?!\d)/g)].map((m) => `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`).sort();
-    names.forEach((n) => { if (!out.some((o) => o.n === n && o.u === x.url)) out.push({ n, no, until: D.length ? D[D.length - 1] : null, u: x.url, conf: x.conf }); });
+    const until = certEnd(t);
+    names.forEach((n) => { if (!out.some((o) => o.n === n && o.u === x.url)) out.push({ n, no, until, u: x.url, conf: x.conf }); });
   });
   return out;
 }
@@ -1586,7 +1607,9 @@ function ownHireContacts(contacts, name, hosts) {
   const tels = (contacts && contacts.tels) || [], emails = (contacts && contacts.emails) || [];
   const mine = new Set((hosts || []).map(hostLabel).filter(Boolean));
   const own = (v) => { const d = String(v || '').split('@')[1] || ''; return !!d && !FREE_MAIL_RE.test(d) && (mine.has(hostLabel(d)) || domainAffinity(name, `${hostLabel(d)}.com`)); };
-  const good = emails.filter((x) => own(x.v)), ok = new Set(good.map((x) => x.link));
+  // 회사 도메인이라도 담당자 개인 메일은 대표 연락처가 아니다 — 부서·대표 계정만
+  const role = (v) => { const l = String(v || '').split('@')[0].toLowerCase(), d = hostLabel(String(v || '').split('@')[1] || ''); return l === d || /^(info|contact|hr|hrd|hrm|recruit|recruiting|career|job|jobs|insa|admin|sales|webmaster|help|cs|master|office|support|biz|marketing|mail|company|center|ask|qna)\d{0,3}$/.test(l); };
+  const good = emails.filter((x) => own(x.v) && role(x.v)), ok = new Set(good.map((x) => x.link));
   return { emails: good, tels: tels.filter((x) => ok.has(x.link) && !/^01/.test(x.v)) };
 }
 
@@ -6435,7 +6458,7 @@ function sdManualRow(base) {
     `<span class="sd-hint">추적이 실패했거나 다른 사이트가 잡혔을 때, 정확한 주소를 넣고 다시 분석하세요.</span>` +
     `</div>`;
 }
-const certUntil = (o) => (!o.until ? '' : o.until < new Date().toISOString().slice(0, 10) ? `<b class="sd-late">${esc(o.until)} 지남</b>` : `${esc(o.until)}까지`);
+const certUntil = (o) => (!o.until ? '' : o.until < new Date().toISOString().slice(0, o.until.length) ? `<b class="sd-late">${esc(o.until)} 지남</b>` : `${esc(o.until)}까지`);
 function renderSiteDeepInto(box, state) {
   if (state.loading) {
     box.innerHTML = '<h4>홈페이지 심층분석 <span>홈페이지 조사 중…</span></h4>' +
@@ -7447,7 +7470,7 @@ function renderVerdict(report) {
 function contactOf(report) {
   const hp = report._homepage && report._homepage.proposed ? report._homepage.proposed : null;
   const hr = report.hiring || {};
-  const hc = ownHireContacts(hr.contacts, report.meta && report.meta.vendor_name, [hp && (hp.host || hp.url), report.meta && report.meta.factory_homepage, ...(hr.hpHints || [])]);
+  const hc = ownHireContacts(hr.contacts, report.meta && report.meta.vendor_name, [hp && (hp.host || hp.url), report.meta && report.meta.factory_homepage]);   // 공고에 적힌 홈페이지는 채용대행사 것일 수 있어 근거로 쓰지 않는다
   const fct = ((report.capacity || []).find((x) => x.key === '공장 연락처' && x.value) || {});
   const pick = (hpV, list, extra, allowHire) => {
     const all = [];
@@ -9256,7 +9279,7 @@ function render(report, opts = {}) {
       if (!report._hpP) {
         Object.defineProperty(report, '_hpP', { configurable: true, value: findHomepage(report.meta.vendor_name,
           { rep: getV('대표자'), addr: getV('본점주소'), bzno: getV('사업자등록번호'), factoryHomepage: report.meta.factory_homepage,
-            addrs: reportAddrs(report), tels: ownHireContacts(report.hiring && report.hiring.contacts, report.meta.vendor_name, [report.meta.factory_homepage, ...hints]).tels.map((t) => t.v) },
+            addrs: reportAddrs(report), tels: ownHireContacts(report.hiring && report.hiring.contacts, report.meta.vendor_name, [report.meta.factory_homepage]).tels.map((t) => t.v) },
           hints) });
       }
       report._hpP
