@@ -44,6 +44,13 @@ jobs:
           BATCH: ${{ inputs.batch }}
           TOP: ${{ inputs.top }}
         run: node scripts/build-signals.mjs
+      # 대시보드 「업체 지도」 — 실패해도 점수는 커밋한다
+      - name: Map
+        continue-on-error: true
+        env:
+          SITE: https://vendor-scout-gilt.vercel.app
+          GEO: '1500'
+        run: node scripts/build-map.mjs
       - name: Commit
         run: |
           git config user.name  "github-actions[bot]"
