@@ -361,6 +361,7 @@ const SH_ROWS = {
       if (j(d.rnd_centers).length) K.push({ k: '연구소', v: '있음(홈페이지 표기)' });
     }
     const hv = (S && S.harvest) || {};
+    if ((hv.pdfMiss || []).length) K.push({ k: '회사소개서', v: hv.pdfMiss.map((x) => `<a href="${esc(x.href)}" target="_blank" rel="noopener">PDF 열기</a>`).join(', ') + ` ${shMu('용량이 커서 내용은 읽지 못했습니다')}` });
     const scope = S && S.loading ? '설비·인증을 찾는 중입니다' : S && S.ocrBusy ? '그림 속 글자를 읽는 중입니다. 끝나면 인증서와 설비가 더해집니다'
       : d ? [`${(S.pages || []).length}쪽`, (hv.pdfs || []).length ? `소개서 PDF ${hv.pdfs.length}건` : '', S.ocr ? `그림 ${S.ocr.tried}장` : ''].filter(Boolean).join(', ') + '을 읽었습니다' + (T0(d) ? '' : '. 인증·설비·생산능력 표기는 없었습니다') : '';
     if (scope) K.push({ k: '확인 범위', v: shMu(scope) });

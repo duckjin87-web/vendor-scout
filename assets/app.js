@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 293;
+const BUILD = 294;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -684,7 +684,8 @@ function imageAndAttrTexts(html) {
 }
 // 한 페이지에서 모든 전략으로 텍스트 확보 → {text, richness}
 // 「ISO 22716, 9001, 13485 인증」처럼 앞에만 ISO를 쓴 나열 — 뒤의 번호를 놓치지 않게 풀어 쓴다
-const isoExpand = (t) => String(t || '').replace(/ISO\s*\d{4,5}(?:\s*[:：]\s*\d{4})?(?:\s*[,/·&]\s*\d{4,5}(?!\d)(?:\s*[:：]\s*\d{4})?)+/gi, (m) => m.replace(/([,/·&]\s*)(\d{4,5})/g, '$1ISO $2'));
+// 「충진기」는 충전기의 현장 표기 — 같은 설비로 읽는다(비앤씨: 액상충진기)
+const isoExpand = (t) => String(t || '').replace(/충진(?=\s?(?:기|실|라인|설비|포장|공정|노즐|머신))/g, '충전').replace(/ISO\s*\d{4,5}(?:\s*[:：]\s*\d{4})?(?:\s*[,/·&]\s*\d{4,5}(?!\d)(?:\s*[:：]\s*\d{4})?)+/gi, (m) => m.replace(/([,/·&]\s*)(\d{4,5})/g, '$1ISO $2'));
 function harvestFromHtml(html, baseUrl) {
   const body = htmlToText(html);
   const parts = [body];
@@ -880,7 +881,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     pages, webFallback: !!webText, thin: homeText.replace(/\s/g, '').length < 1500,
     html: rawHtmls.join('\n').slice(0, 600000), // 설비 추정용 원본(이미지 태그 분석)
     pageTexts: pageTexts.map((x) => ({ ...x, t: x.t.slice(0, 120000) })),   // 페이지별 본문 — 용어가 어느 페이지에서 나왔는지
-    siteType, via, pdfFound: pdfLinks.length,
+    siteType, via, pdfFound: pdfLinks.length, pdfMiss: pdfLinks.slice(0, 2).filter((x) => !pages.includes(x.href) && !scanPdf.includes(x)).map((x) => ({ href: x.href, name: x.name })),
     ocrCands: [...scanPdf.slice(0, 1).flatMap((pl) => [1, 2, 3, 4, 5, 6].map((pg) => ({ url: pl.href, pdf: pg, file: `${pl.name || 'PDF'} ${pg}쪽`.slice(0, 60), page: pl.href, score: 6 }))), ...ocrCandidates(rawPages)],          // 글자가 든 것으로 보이는 이미지(OCR 버튼용)
     resolvedUrl: baseUrl,
   };
@@ -1489,7 +1490,7 @@ async function siteDeepHeuristic(name, hpUrl, seeds) {
   const any = Object.entries(data).some(([k, v]) => k !== 'company_name' && v != null && (!Array.isArray(v) || v.length));
   return {
     data: any ? data : null, source: 'heuristic', pages: g.pages, base: baseUrl, ocrCands: g.ocrCands || [],
-    harvest: { webFallback: !!g.webFallback, thin: !!g.thin, chars: g.text.length, siteType: g.siteType, via: g.via, pdfFound: g.pdfFound,
+    harvest: { webFallback: !!g.webFallback, thin: !!g.thin, chars: g.text.length, siteType: g.siteType, via: g.via, pdfFound: g.pdfFound, pdfMiss: g.pdfMiss || [],
       pdfs: (g.pageTexts || []).filter((x) => x.kind === 'pdf').map((x) => ({ u: x.u, name: x.name })) },
     reason: any ? null : '페이지에서 의미 있는 텍스트를 찾지 못했습니다(이미지 전용 사이트 가능)',
   };
@@ -5460,6 +5461,7 @@ function mfgEvidence(R) {
   if (mk.length) add('sup', '공장등록 업종', `화장품 제조업${mk.length > 1 ? ` ${mk.length}곳` : ''}${pr(mk[0])}`, `산업단지공단 공장등록에 화장품 제조로 신고돼 있습니다${mk[0].reg ? `(${mk[0].reg} 등록)` : ''}.`);
   else if (pk.length) add('no', '공장등록 업종', `포장 및 충전업${pr(pk[0])}`, '내용물을 직접 만드는 공장이 아니라 받아서 채우고 포장하는 공장으로 신고돼 있습니다. 벌크 제조 여부를 물어보세요.');
   else if (F.length) add('no', '공장등록 업종', `${F[0].ind || '화장품 아님'}${pr(F[0])}`, '공장등록은 있으나 화장품 제조업이 아닙니다.');
+  else if (((M.src_status || []).find((x) => x.key === 'factory') || {}).warn === false) add('na', '공장등록 업종', '이번 조회에서 응답 없음', '산업단지공단 자료를 받지 못했습니다. 잠시 뒤 다시 조회하세요.');
   else add('na', '공장등록 업종', '등록 없음', '500㎡ 미만 공장은 등록 의무가 없어, 없다고 해서 제조하지 않는다는 뜻은 아닙니다.');
   // 대기 배출시설
   const A = M.air, a1 = A && A.rows ? A.rows.filter((r) => r.atSite) : [], on = a1.find((r) => !r.isClosed);
@@ -6346,7 +6348,7 @@ function renderHomepageInto(box, hp) {
       if (ex.capa.length) html += `<div class="hp-row"><i>생산능력</i><ul class="hp-capa">${ex.capa.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>`;
       html += `</div>`;
     } else {
-      html += `<div class="hp-ext-none">홈페이지에서 인증·생산능력 문구를 추출하지 못함 (자바스크립트 렌더링 사이트이거나 미게재 — 사이트 직접 확인)</div>`;
+      html += `<div class="hp-ext-none">첫 화면에는 인증·생산능력 문구가 없습니다. 안쪽 쪽에서 찾은 내용은 아래 심층분석에 있습니다.</div>`;
     }
   } else {
     // 왜 확정 못 했는지 밝힌다 — 후보가 없어서인지, 있는데 근거가 약해서인지는 대응이 다르다.
@@ -7484,8 +7486,9 @@ function contactOf(report) {
     return { v: top.v, srcs, n: n(top.v) };
   };
   const fctTel = fct.value ? fmtTel(fct.value) : null;
+  const sd = (report._siteDeep && report._siteDeep.data) || {}, deepTel = hp && sd.phone && !/^01/.test(sd.phone) ? fmtTel(sd.phone) || sd.phone : null;
   return {
-    tel: pick(hp && hp.contact && hp.contact.tel, (hr.contacts || {}).tels, fctTel ? { v: fctTel, src: '공장등록' } : null),
+    tel: pick(hp && hp.contact && hp.contact.tel, (hr.contacts || {}).tels, fctTel ? { v: fctTel, src: '공장등록' } : deepTel ? { v: deepTel, src: '홈페이지' } : null),
     email: pick(hp && hp.contact && hp.contact.email, hc.emails, null, true),
   };
 }
