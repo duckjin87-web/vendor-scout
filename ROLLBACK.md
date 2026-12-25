@@ -3,18 +3,19 @@
 ## 저장된 지점
 | 지점 | 커밋 | 빌드 | 그때의 화면 |
 |---|---|---|---|
-| **2026-12-25** | `abf055c` | v291 | 대시보드 세 탭 새 디자인, 업체 지도(확대·축소 없음), 채용사이트 연락처 거르기 |
+| **2026-12-25 (최신)** | `bc7113b` | v294 | 지도 안 확대·축소와 뒤로 가기, 제조 여부 근거 표, 홈페이지 분석 보강, 물류 전체 접힘 |
+| 2026-12-25 (지도 개편 전) | `abf055c` | v291 | 대시보드 세 탭 새 디자인, 업체 지도(확대·축소 없음), 채용사이트 연락처 거르기 |
 | 2026-12 (배치 개편 전) | `59c4f65` | v287 | 사전검증 리포트 옛 배치 |
 
-### v291로 되돌리기
-1. **모두에게 바로**: Vercel 프로젝트 → Deployments → 커밋 `abf055c` 배포 → **Instant Rollback**. 코드는 그대로 두고 화면만 돌아갑니다.
+### 되돌리기 (v294 기준, 다른 지점은 커밋 번호만 바꿉니다)
+1. **모두에게 바로**: Vercel 프로젝트 → Deployments → 커밋 `bc7113b` 배포 → **Instant Rollback**. 코드는 그대로 두고 화면만 돌아갑니다.
 2. **코드까지**: 아래처럼 앱 파일만 그 시점으로 되돌립니다. 그 뒤에 쌓인 자료(`data/`)는 남습니다.
 
 ```
-git checkout abf055c -- assets index.html api
+git checkout bc7113b -- assets index.html api
 # assets/app.js의 BUILD와 index.html의 ?v= 를 지금 배포된 번호보다 큰 같은 번호로 올린 뒤
 node scripts/check-build.js
-git commit -am "v291 상태로 되돌림" && git push origin HEAD:main
+git commit -am "v294 상태로 되돌림" && git push origin HEAD:main
 ```
 
 ---

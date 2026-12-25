@@ -511,6 +511,6 @@ function sheetArea(o) {
     + row('입지', pl ? pl.badge : '', pl ? pl.html + notes(pl.src) : '')
     + full('로드뷰', esc(shAddr(ui.rvSite || curAddr)), '<div data-slot="rv"></div>', 'sh-rv')
     + full('3D 규모 비교', o.cmp.badge || '', o.cmp.html + notes(o.cmp.src), 'at-cat sh-3d')
-    + (o.truck ? row('물류', o.truck.badge, `<details class="at-more"${ui.truck ? ' open' : ''} data-ui-truck><summary>차량 진입, 상하차 조건 자세히 보기</summary>${o.truck.html}${notes(o.truck.src)}</details>`) : '')
+    + (o.truck ? row('물류', o.truck.badge, (o.truck.rows ? `${o.truck.rows}<details class="at-more"${ui.truck ? ' open' : ''} data-ui-truck><summary>마당 넓이, 접한 도로, 회차 근거 보기</summary>${o.truck.why}</details>` : o.truck.html) + notes(o.truck.src)) : '')
     + (o.air ? row(o.air.title, '', o.air.html + notes(o.air.src)) : '') + '</div>';
 }

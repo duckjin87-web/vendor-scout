@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 294;
+const BUILD = 295;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -8502,7 +8502,7 @@ function renderAreaTab(report) {
     ].filter(Boolean);
     const badge = T.collective ? '<span class="sg-chip info">공용 하역장</span>'
       : `<span class="sg-chip ${T.max ? 'ok' : 'bad'}">${T.max ? `${esc(T.max)}까지` : '마당 정차 어려움'}</span>`;
-    return { html: `${lead}${extra}${rows}`, src, badge };
+    return { html: `${lead}${extra}${rows}`, rows, why: `${lead}${extra}`, src, badge };
   };
   const lotsHtml = () => {
     if (!B) return '';
