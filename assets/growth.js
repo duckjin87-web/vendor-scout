@@ -667,6 +667,7 @@ async function grWatch(set, since) {
     if (last.conclusion !== 'success') { set({ busy: false, msg: `집계 작업이 실패했습니다(${last.conclusion}).`, err: true, link: last.url }); return; }
     for (let k = 0; k < 9; k++) {
       mkLoad(Date.now()).then(() => mkState.repaint && mkState.repaint()).catch(() => {});
+      if (typeof dmSync === 'function') dmSync(Date.now());
       try { const d = await grLoad(Date.now()); if (d.builtAt !== before) { set({ busy: false, msg: `새 자료로 바꿨습니다 — 기준월 ${grYm(d.ym)}.`, err: false, link: null }); return; } } catch { /* 반영 대기 */ }
       await new Promise((res) => setTimeout(res, 20000));
     }
@@ -750,6 +751,7 @@ async function mkLiveScan(repaint) {
     mkState.live = { err: e && e.message ? e.message : String(e) };
   }
   repaint();
+  if (typeof dmSync === 'function') dmSync();   // 새로 찾은 업체를 업체 지도에도
 }
 // 현시점 대조는 명단 전체를 받느라 20~40초 걸린다. 결과를 그날 하루 이 브라우저에 보관해,
 // 대시보드를 다시 열어도 바로 보이고 다음 날이나 「다시 대조」를 누를 때만 새로 받는다.

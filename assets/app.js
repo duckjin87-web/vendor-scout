@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 291;
+const BUILD = 292;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -18,6 +18,8 @@ const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transfor
 const IC_P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  minus: '<path d="M5 12h14"/>',
+  'chev-l': '<path d="m15 6-6 6 6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   tri: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
@@ -568,6 +570,25 @@ function urlVariants(u) {
   push(`http://${bare}${rest}`);
   return out.slice(0, 4);
 }
+// 첫 화면이 다른 주소로 넘기기만 하는 사이트 — 브라우저는 따라가지만 원문만 받는 우리는 빈 화면을 읽었다.
+// (코스크리에타: coscreator.co.kr → /default/. 본문 0자라 홈페이지로 확정도 못 하고 분석은 오류 페이지만 읽었다)
+// 메타 새로고침 · location 이동 · 프레임 하나짜리 포워딩을 본문이 거의 없을 때만 따라간다.
+function pageForward(html, base) {
+  const h = String(html || '').replace(/<!--[\s\S]*?-->/g, '');
+  if (htmlToText(h).replace(/\s/g, '').length > 200) return null;
+  const m = h.match(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*content\s*=\s*["'][^"'>]*?url\s*=\s*["']?([^"'>\s]+)/i)
+    || h.match(/(?:^|[\s;{(.])location(?:\.href)?\s*=\s*["']([^"']+)["']/i) || h.match(/location\.(?:replace|assign)\s*\(\s*["']([^"']+)["']/i)
+    || h.match(/<i?frame\b[^>]*\bsrc\s*=\s*["']([^"'#\s]+)["']/i);
+  if (!m) return null;
+  try { const u = new URL(m[1].replace(/&amp;/g, '&'), base); return /^https?:$/.test(u.protocol) && u.href !== base ? u.href : null; } catch { return null; }
+}
+// 없는 페이지 안내문 — 200으로 답하는 호스팅이 많아 글자로도 본다. 여태 이 안내문이 '추출 키워드'로 올라왔다
+const GONE_RE = /(페이지를?\s*찾을\s*수\s*(?:가\s*)?없|찾을\s*수\s*없는\s*(?:페이지|주소)|요청하신\s*(?:페이지|주소|URL)|존재하지\s*않는\s*(?:페이지|주소)|page\s*(?:is\s*)?not\s*found|404\s*(?:not\s*found|error)|error\s*404|서비스\s*이용에\s*불편을?\s*드려)/i;
+function pageGone(p) {
+  const st = Number(p && p.status) || 200; if (st >= 400) return true;
+  const h = String((p && p.text) || ''), t = `${htmlToText(h)} ${imageAndAttrTexts(h).join(' ')}`;
+  return t.replace(/\s/g, '').length < 900 && (GONE_RE.test(t) || /error_txt\d/i.test(h));
+}
 // 변형을 시도해 '내용이 있는' 첫 응답을 채택. 실제 도달 주소도 함께 반환.
 async function fetchPageSmart(url) {
   let lastErr = null, thin = null;
@@ -575,9 +596,16 @@ async function fetchPageSmart(url) {
     let p;
     try { p = await proxyOnlyGet('fetchPage', { url: u }); }
     catch (e) { lastErr = e && e.message ? e.message : String(e); continue; }
-    const html = String((p && p.text) || '');
-    if (html.replace(/\s/g, '').length > 200) return { html, url: (p && p.url) || u };
-    if (html && !thin) thin = { html, url: (p && p.url) || u }; // 빈약해도 최후 후보로 보관
+    let html = String((p && p.text) || ''), at = (p && p.url) || u;
+    for (let hop = 0; hop < 3; hop++) {
+      const to = pageForward(html, at); if (!to) break;
+      const q = await proxyOnlyGet('fetchPage', { url: to }).catch(() => null);
+      if (!q || !q.text || pageGone(q)) break;
+      p = q; html = String(q.text); at = q.url || to;
+    }
+    if (pageGone(p)) { lastErr = '없는 페이지'; continue; }
+    if (html.replace(/\s/g, '').length > 200) return { html, url: at };
+    if (html && !thin) thin = { html, url: at }; // 빈약해도 최후 후보로 보관
   }
   if (thin) return thin;
   return { html: '', url, err: lastErr || '응답 없음' };
@@ -650,6 +678,8 @@ function imageAndAttrTexts(html) {
   return out;
 }
 // 한 페이지에서 모든 전략으로 텍스트 확보 → {text, richness}
+// 「ISO 22716, 9001, 13485 인증」처럼 앞에만 ISO를 쓴 나열 — 뒤의 번호를 놓치지 않게 풀어 쓴다
+const isoExpand = (t) => String(t || '').replace(/ISO\s*\d{4,5}(?:\s*[:：]\s*\d{4})?(?:\s*[,/·&]\s*\d{4,5}(?!\d)(?:\s*[:：]\s*\d{4})?)+/gi, (m) => m.replace(/([,/·&]\s*)(\d{4,5})/g, '$1ISO $2'));
 function harvestFromHtml(html, baseUrl) {
   const body = htmlToText(html);
   const parts = [body];
@@ -657,7 +687,7 @@ function harvestFromHtml(html, baseUrl) {
   parts.push(embeddedJsonTexts(html).join('\n'));
   parts.push(imageAndAttrTexts(html).join('\n'));
   if (baseUrl) parts.push(extractLinks(html, baseUrl).map((l) => l.anchor).filter(Boolean).join(' '));
-  const text = parts.filter(Boolean).join('\n');
+  const text = isoExpand(parts.filter(Boolean).join('\n'));
   return { text, bodyLen: body.length, totalLen: text.length };
 }
 // ── 사이트 유형 판별 ── 수집 전략과 결과 신뢰도 표시에 쓴다
@@ -720,7 +750,7 @@ function loadPdfJs() {
 }
 async function pdfText(href) {
   const r = await fetch(buildProxyUrl({ service: 'doc', url: href }), { signal: AbortSignal.timeout(30000) });
-  if (!r.ok) return '';
+  if (!r.ok) return null;
   const buf = await r.arrayBuffer();
   const L = await loadPdfJs();
   const doc = await L.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
@@ -749,6 +779,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     [1, /(연구|R&?D|기술|tech|사업|business|수출|export|글로벌|global)/i],
     [1, /(오시는|contact|location|찾아|고객)/i],
   ];
+  const SKIP_PAGE = /(wp-login|wp-admin|\/login|logout|join|mypage|cart|basket|privacy|policy|terms|agreement|email_?refuse|sitemap)/i, FOREIGN = /\/(en|eng|english|cn|chn|zh|jp|jpn|ja|vn|ru)(\/|$|\.)/i;
   const relRank = (str) => { for (const [w, re] of REL_TIERS) if (re.test(str)) return w; return 0; };
   const seen = new Set([baseUrl.replace(/\/+$/, '')]); let targets = [];
   const scored = [];
@@ -756,7 +787,9 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     const key = l.href.replace(/\/+$/, ''); if (seen.has(key)) continue;
     // 프레임 본문은 주제어와 무관해도 반드시 포함(구형 프레임셋 사이트의 실제 내용)
     if (l.anchor === '프레임 본문') { targets.push(l.href); seen.add(key); continue; }
-    const w = Math.max(relRank(l.anchor || ''), relRank(l.href || ''));
+    let w = Math.max(relRank(l.anchor || ''), relRank(l.href || ''));
+    if (SKIP_PAGE.test(l.href)) continue;
+    if (w && !FOREIGN.test(baseUrl) && FOREIGN.test(l.href)) w = 0.5;   // 같은 내용의 외국어 쪽이 한글 설비·인증 쪽의 자리를 빼앗지 않게
     // 게시판 글 하나하나는 보도자료라 사실 추출에 해로우면서 수집 칸만 잡아먹는다 — 목록만 허용
     if (w && !/wr_id=|\bidx=|articleView|view\.php\?/i.test(l.href)) scored.push({ href: l.href, key, w });
   }
@@ -791,7 +824,7 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
       .forEach((x) => { const k = x.u.replace(/\/+$/, ''); if (!seen.has(k) && targets.length < 20) { seen.add(k); targets.push(x.u); via.sitemap++; } });
   }
   const fetchAll = (list) => Promise.all(list.map((u) =>
-    proxyOnlyGet('fetchPage', { url: u }).then((p) => ({ u, h: (p && p.text) || '' })).catch(() => null)));
+    proxyOnlyGet('fetchPage', { url: u }).then((p) => (pageGone(p) ? null : { u, h: (p && p.text) || '' })).catch(() => null)));
   const pageTexts = [{ u: baseUrl, t: first.text, kind: 'html' }];
   const take = (subs) => subs.forEach((s) => {
     if (s && s.h) { const r = harvestFromHtml(s.h, s.u); rawPages.push(s); if (r.text) { texts.push(r.text); pages.push(s.u); rawHtmls.push(s.h); pageTexts.push({ u: s.u, t: r.text, kind: 'html' }); } }
@@ -804,16 +837,18 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
     if (!s.h || relRank(decodeURIComponentSafe(s.u)) < 2) return;
     extractLinks(s.h, s.u).forEach((l) => {
       const k = l.href.replace(/\/+$/, ''), w = Math.max(relRank(l.anchor || ''), relRank(decodeURIComponentSafe(l.href)));
-      if (w >= 3 && !seen.has(k) && !/wr_id=|\bidx=|articleView|view\.php\?/i.test(l.href) && sameSite(l.href, baseUrl)) { seen.add(k); deeper.push(l.href); }
+      if (w >= 3 && !seen.has(k) && !SKIP_PAGE.test(l.href) && (FOREIGN.test(baseUrl) || !FOREIGN.test(l.href)) && !/wr_id=|\bidx=|articleView|view\.php\?/i.test(l.href) && sameSite(l.href, baseUrl)) { seen.add(k); deeper.push(l.href); }
     });
   });
   if (deeper.length) { const d2 = await fetchAll(deeper.slice(0, 6)); take(d2); via.depth2 = d2.filter((x) => x && x.h).length; }
   // ④ 회사소개서·카탈로그 PDF — 설비 목록·생산능력이 PDF에만 있는 경우가 많다(최대 2개, 앞 15쪽)
   const pdfLinks = [];
   rawPages.forEach((pg) => extractPdfLinks(pg.h, pg.u).forEach((x) => { if (!pdfLinks.some((y) => y.href === x.href)) pdfLinks.push(x); }));
+  const scanPdf = [];
   for (const pl of pdfLinks.slice(0, 2)) {
-    const t = await pdfText(pl.href).catch(() => '');
-    if (t && t.replace(/\s/g, '').length > 80) { texts.push(t); pages.push(pl.href); pageTexts.push({ u: pl.href, t, kind: 'pdf', name: pl.name }); via.pdf++; }
+    const t = await pdfText(pl.href).catch(() => null);
+    if (t && t.replace(/\s/g, '').length > 80) { texts.push(isoExpand(t)); pages.push(pl.href); pageTexts.push({ u: pl.href, t: isoExpand(t), kind: 'pdf', name: pl.name }); via.pdf++; }
+    else if (t != null) scanPdf.push(pl);   // 그림으로만 된 소개서 — 쪽을 그려서 글자를 읽는다(OCR)
   }
 
   const homeText = texts.join('\n');
@@ -834,11 +869,11 @@ async function gatherSiteText(baseUrl, companyName, seedUrls) {
   return {
     text: homeText.slice(0, 500000),          // 사실 추출용 = 홈페이지 본문만
     webText: webText.slice(0, 100000),        // 참고용(키워드 전용)
-    pages, webFallback: !!webText, thin: first.bodyLen < 400,
+    pages, webFallback: !!webText, thin: homeText.replace(/\s/g, '').length < 1500,
     html: rawHtmls.join('\n').slice(0, 600000), // 설비 추정용 원본(이미지 태그 분석)
     pageTexts: pageTexts.map((x) => ({ ...x, t: x.t.slice(0, 120000) })),   // 페이지별 본문 — 용어가 어느 페이지에서 나왔는지
     siteType, via, pdfFound: pdfLinks.length,
-    ocrCands: ocrCandidates(rawPages),          // 글자가 든 것으로 보이는 이미지(OCR 버튼용)
+    ocrCands: [...scanPdf.slice(0, 1).flatMap((pl) => [1, 2, 3, 4, 5, 6].map((pg) => ({ url: pl.href, pdf: pg, file: `${pl.name || 'PDF'} ${pg}쪽`.slice(0, 60), page: pl.href, score: 6 }))), ...ocrCandidates(rawPages)],          // 글자가 든 것으로 보이는 이미지(OCR 버튼용)
     resolvedUrl: baseUrl,
   };
 }
@@ -877,6 +912,7 @@ function extractKeywords(text, limit = 24) {
   for (const raw of en) {
     const w = raw.replace(/[.\-]+$/, '');
     if (w.length < 3 || KW_STOP.has(w) || KW_STOP.has(w.toLowerCase())) continue;
+    if (/^(?:logo|img|image|txt|icon|btn|banner|bg|slide|thumb|cropped|oembed|embed|json|xml|rss|feed|main|sub|page|visual|certifications?|untitled|error)[\w-]*$/i.test(w) || /[a-z]\d{1,3}$/i.test(w)) continue;   // 그림 파일명·코드 조각
     bump(/^[A-Z0-9+#&-]+$/.test(w) ? w : w.toLowerCase());
   }
   // 도메인 관련어 가중치 — 화장품 제조 문맥에서 의미 있는 단어를 위로
@@ -1047,7 +1083,7 @@ const CAPA_RULES = [
   { kind: '설비 용량', re: /([\d,.]+\s*(?:톤|t\b|ton|L\b|리터|kg)\s*(?:짜리|규모|용량)?\s*(?:가마|탱크|유화기|믹서|제조기)?)/gi },
   { kind: '설비 보유 수량', re: /((?:가마|탱크|유화기|충전기|충전\s*라인|생산\s*라인|라인)\s*[\d,.]+\s*(?:기|대|식|개|라인|EA|ea))/gi },
   { kind: '설비 보유 수량', re: /([\d,.]+\s*(?:기|대|식|라인)\s*(?:의\s*)?(?:가마|탱크|유화기|충전기|충전\s*라인|생산\s*라인))/gi },
-  { kind: '공장 규모', re: /([\d,.]+\s*(?:㎡|m2|평)\s*(?:규모|부지|대지|연면적|건평)?)/gi },
+  { kind: '공장 규모', re: /((?:\d{1,3}(?:,\d{3})+|\d{2,6})(?:\.\d+)?[ \t]*(?:㎡|m2|평(?![가-힣]))[ \t]*(?:규모|부지|대지|연면적|건평)?)/gi },
 ];
 function extractCapa(text) {
   const out = []; const seen = new Set();
@@ -1094,22 +1130,49 @@ function imageAssets(html) {
 // 로고·아이콘·버튼·배경은 빼고, 설비·인증·소개 페이지의 큰 콘텐츠 이미지를 앞에 둔다.
 const OCR_SKIP = /(logo|icon|ico_|_ico|btn|button|arrow|sns|facebook|insta|youtube|blog|kakao|naver|top_|gnb|lnb|bg_|_bg|bullet|blank|spacer|loading|banner_s|quick|favicon|close|prev|next|more|search|menu|line_|dot|sprite|flag|map_)/i;
 const OCR_HOT = /(설비|장비|equip|facilit|시설|공장|factory|생산|product|capa|라인|line|인증|cert|gmp|iso|품질|quality|연혁|history|about|company|회사|소개|intro|organ|조직|특허|patent|award|수상|cleanroom|클린룸|process|공정|제조|manufact|r&d|연구|lab)/i;
+// 그림 주소 — <img> 말고도 늦게 불러오는 그림(data-*), srcset, 배경 그림(style), 크게 보기 링크까지
+function ocrAssets(html) {
+  const out = [], h = String(html || ''), nm = (u) => { const f = String(u).split(/[?#]/)[0].split('/').pop() || ''; try { return decodeURIComponent(f); } catch { return f; } };
+  (h.match(/<img\b[^>]*>/gi) || []).slice(0, 400).forEach((tag) => {
+    const at = (n) => ((tag.match(new RegExp(`\\b${n}\\s*=\\s*["']([^"']+)["']`, 'i')) || [])[1] || '').replace(/&amp;/g, '&').trim();
+    const set = at('srcset') || at('data-srcset'), big = set && set.split(/,\s+/).map((x) => x.trim().split(/\s+/)).sort((a, b) => (parseFloat(b[1]) || 0) - (parseFloat(a[1]) || 0))[0];
+    const src = (big && big[0]) || at('data-src') || at('data-lazy-src') || at('data-original') || at('data-lazy') || (tag.match(/[\s"']src\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+    if (src) out.push({ src, file: nm(src), alt: at('alt') });
+  });
+  for (const m of h.matchAll(/background(?:-image)?\s*:\s*[^;"']*url\(\s*(?:&quot;|["'])?([^"')&]+\.(?:jpe?g|png|webp|gif))/gi)) out.push({ src: m[1], file: nm(m[1]), alt: '', bg: true });
+  for (const m of h.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+\.(?:jpe?g|png|webp))["']/gi)) out.push({ src: m[1], file: nm(m[1]), alt: '' });
+  return out;
+}
 function ocrCandidates(pages) {
   const out = [], seen = new Set();
   (pages || []).forEach(({ u, h }, pi) => {
-    imageAssets(h || '').forEach((a) => {
+    ocrAssets(h).forEach((a) => {
       if (!a.src || /^data:/i.test(a.src)) return;
       let url; try { url = new URL(a.src, u).href; } catch { return; }
       if (seen.has(url) || !/^https?:/i.test(url)) return;
       const nm = `${a.file} ${a.alt}`;
-      if (/\.(svg|gif|ico)(\?|$)/i.test(url) || OCR_SKIP.test(a.file)) return;
+      if (/\.(svg|ico)(\?|$)/i.test(url) || OCR_SKIP.test(a.file)) return;
       seen.add(url);
       // 점수 — 설비·인증 단서(파일명·alt·페이지 주소) > 하위 페이지 콘텐츠 이미지 > 첫 화면 이미지
-      const score = (OCR_HOT.test(nm) ? 4 : 0) + (OCR_HOT.test(u) ? 2 : 0) + (pi > 0 ? 1 : 0) + (a.alt && a.alt.length > 6 ? 1 : 0);
+      const score = (OCR_HOT.test(nm) ? 4 : 0) + (OCR_HOT.test(u) ? 2 : 0) + (pi > 0 ? 1 : 0) + (a.alt && a.alt.length > 6 ? 1 : 0) - (a.bg ? 1 : 0);
       out.push({ url, file: (a.alt || a.file || '').slice(0, 60), page: u, score });
     });
   });
-  return out.sort((a, b) => b.score - a.score).slice(0, 24);
+  // 한 쪽(예: 특허증 24장)이 자리를 다 차지하지 않게 — 같은 쪽에서 뽑힐수록 순서를 조금씩 뒤로
+  const pick = [], n = {}, eff = (x) => x.score - 0.7 * (n[x.page] || 0);
+  while (out.length && pick.length < 30) { let b = 0; out.forEach((x, i) => { if (eff(x) > eff(out[b])) b = i; }); const [x] = out.splice(b, 1); n[x.page] = (n[x.page] || 0) + 1; pick.push(x); }
+  return pick;
+}
+// 소개서 PDF가 그림뿐일 때 그 쪽을 그려서 돌려준다
+async function pdfPageImage(href, no) {
+  if (!pdfPageImage.d || pdfPageImage.u !== href) {
+    pdfPageImage.u = href;
+    pdfPageImage.d = (async () => { const r = await fetch(buildProxyUrl({ service: 'doc', url: href }), { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error('PDF'); const L = await loadPdfJs(); return L.getDocument({ data: new Uint8Array(await r.arrayBuffer()), isEvalSupported: false }).promise; })();
+  }
+  const doc = await pdfPageImage.d; if (no > doc.numPages) return null;
+  const pg = await doc.getPage(no), b = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: Math.min(3, 1700 / b.width) });
+  const c = document.createElement('canvas'); c.width = v.width; c.height = v.height;
+  await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; return c;
 }
 let _tessP = null;
 function loadTesseract() {
@@ -1127,35 +1190,69 @@ function loadTesseract() {
 // 한글 OCR은 글자 사이에 빈칸을 끼우는 일이 잦다('클 린 룸') — 한 글자씩 떨어진 한글을 붙인다
 const ocrTidy = (t) => String(t || '').replace(/(?<=[가-힣]) (?=[가-힣](?:\s|$))/g, '').replace(/[|_~`]+/g, ' ').replace(/[ \t]{2,}/g, ' ')
   .split('\n').map((x) => x.trim()).filter((x) => x.replace(/[^가-힣A-Za-z0-9]/g, '').length >= 2).join('\n');
-// cands: ocrCandidates 결과, onStep(i, n, msg)
-async function runSiteOcr(cands, onStep, max = 10) {
+// cands: ocrCandidates 결과, onStep(i, n, msg). 여유 있는 기기는 두 줄로 나눠 읽어 시간을 줄인다
+async function runSiteOcr(cands, onStep, max = 16) {
   const T = await loadTesseract();
   onStep(0, 0, '한글 인식 모델을 받는 중… (처음 한 번 약 10MB)');
-  const worker = await T.createWorker(['kor', 'eng'], 1, { logger: () => {} });
-  const out = []; let tried = 0;
-  try {
-    for (const c of cands) {
-      if (tried >= max) break;
-      let blob;
-      try {
-        const r = await fetch(buildProxyUrl({ service: 'img', url: c.url }), { signal: AbortSignal.timeout(20000) });
-        if (!r.ok || !/^image\//.test(r.headers.get('content-type') || '')) continue;
-        blob = await r.blob();
-      } catch { continue; }
-      // 아이콘·장식(작은 그림)은 건너뛴다 — 글자가 든 콘텐츠 이미지는 대개 가로 300px 이상
-      let bm = null; try { bm = await createImageBitmap(blob); } catch { continue; }
-      if (bm.width < 280 || bm.height < 120 || blob.size < 9000) { bm.close && bm.close(); continue; }
-      bm.close && bm.close();
-      tried++;
-      onStep(tried, Math.min(max, cands.length), `이미지 ${tried}장째 읽는 중 — ${c.file || c.url.split('/').pop()}`);
-      try {
-        const { data } = await worker.recognize(blob);
-        const lines = (data.lines || []).filter((l) => (l.confidence || 0) >= 55).map((l) => l.text).join('\n');
-        const text = ocrTidy(lines || '');
-        out.push({ url: c.url, page: c.page, file: c.file || c.url.split('/').pop(), conf: Math.round(data.confidence || 0), text: text.slice(0, 4000) });
-      } catch { /* 이 이미지만 건너뜀 */ }
-    }
-  } finally { try { await worker.terminate(); } catch { /* 무시 */ } }
+  const out = []; let tried = 0, i = 0; const goal = Math.min(max, cands.length);
+  const lane = async () => {
+    const worker = await T.createWorker(['kor', 'eng'], 1, { logger: () => {} });
+    try {
+      while (i < cands.length && tried < max) {
+        const c = cands[i++], k = i;
+        let src;
+        try {
+          if (c.pdf) { src = await pdfPageImage(c.url, c.pdf); if (!src) continue; } else {
+            const r = await fetch(buildProxyUrl({ service: 'img', url: c.url }), { signal: AbortSignal.timeout(20000) });
+            if (!r.ok || !/^image\//.test(r.headers.get('content-type') || '')) continue;
+            const blob = await r.blob(), bm = await createImageBitmap(blob);
+            // 아이콘·장식(작은 그림)은 건너뛴다 — 글자가 든 콘텐츠 이미지는 대개 가로 280px 이상
+            if (bm.width < 280 || bm.height < 120 || blob.size < 9000) { bm.close(); continue; }
+            // 작은 그림은 키우고 아주 큰 그림은 줄여야 한글이 제대로 읽힌다
+            const z = bm.width < 1200 ? Math.min(2.5, 1500 / bm.width) : bm.width > 2600 ? 2200 / bm.width : 1;
+            src = blob;
+            if (z !== 1) { src = document.createElement('canvas'); src.width = bm.width * z; src.height = bm.height * z; const g = src.getContext('2d'); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, src.width, src.height); g.drawImage(bm, 0, 0, src.width, src.height); }
+            bm.close();
+          }
+        } catch { continue; }
+        if (tried >= max) break;
+        tried++;
+        onStep(tried, goal, `이미지 ${tried}장째 읽는 중 — ${c.file || c.url.split('/').pop()}`);
+        try {
+          const { data } = await worker.recognize(src);
+          const lines = (data.lines || []).filter((l) => (l.confidence || 0) >= 55).map((l) => l.text).join('\n');
+          out.push({ k, url: c.url, page: c.page, file: c.file || c.url.split('/').pop(), conf: Math.round(data.confidence || 0), text: ocrTidy(lines || '').slice(0, 4000) });
+        } catch { /* 이 이미지만 건너뜀 */ }
+      }
+    } finally { try { await worker.terminate(); } catch { /* 무시 */ } }
+  };
+  const two = (navigator.hardwareConcurrency || 2) >= 4 && (navigator.deviceMemory || 4) >= 4;
+  const rs = await Promise.allSettled(two ? [lane(), lane()] : [lane()]);
+  if (rs.every((r) => r.status === 'rejected')) throw rs[0].reason;
+  return out.sort((x, y) => x.k - y.k);
+}
+// ── 인증서 그림 읽기 ──
+// 인증서는 제목·번호·유효기간이 정해진 자리에 있어, 읽은 글자에서 문서 종류와 기한을 뽑아 따로 보여 준다.
+// ISO는 글자 인식이 '180 45001'처럼 잘못 읽는 일이 잦아 그 꼴까지 받는다.
+const OCR_ISO = /(?:[I1l|][S5][O0]|18[0O]|I80)\s*[-:]?\s*(22716|9001|14001|45001|13485|22000|27001)/g;
+const ocrFixIso = (t) => String(t || '').replace(OCR_ISO, 'ISO $1');
+const CERT_DOCS = [
+  ['CGMP 적합업소 증명서', /우수\s*화장품\s*제조[^\n]{0,20}품질\s*관리\s*기준[^\n]{0,12}(적합|증명)|CGMP[^\n]{0,20}(적합업소|증명서|certificate)/i],
+  ['화장품제조업 등록필증', /화장품\s*제조업\s*등록\s*필?증/], ['화장품책임판매업 등록필증', /화장품\s*(책임\s*판매업|제조판매업)\s*등록\s*필?증/], ['의약외품 제조업 신고서', /의약외품\s*제조업\s*(신고|허가)/],
+  ['벤처기업확인서', /벤처기업\s*확인서/], ['이노비즈 확인서', /기술혁신형\s*중소기업/], ['메인비즈 확인서', /경영혁신형\s*중소기업/], ['기업부설연구소 인정서', /기업부설\s*연구소\s*인정/], ['연구개발전담부서 인정서', /연구개발\s*전담\s*부서/],
+  ['공장등록증명서', /공장\s*등록\s*(증명|증)/], ['비건 인증서', /vegan[^\n]{0,40}certif|certif[^\n]{0,40}vegan|비건[^\n]{0,10}인증서/i], ['할랄 인증서', /halal[^\n]{0,40}certif|certif[^\n]{0,40}halal|할랄[^\n]{0,10}인증서/i],
+  ['상표등록증', /상\s*표\s*등\s*록\s*증|CERTIFICATE OF (?:TRADE|SERVICE) ?MARK/i], ['디자인등록증', /디\s*자\s*인\s*등\s*록\s*증|CERTIFICATE OF DESIGN/i], ['실용신안등록증', /실용신안\s*등록증/], ['특허증', /특\s*허\s*증|CERTIFICATE OF PATENT/i],
+];
+function readCertDocs(imgs) {
+  const out = [];
+  imgs.forEach((x) => {
+    const t = ocrFixIso(x.text || ''), names = CERT_DOCS.filter(([, re]) => re.test(t)).map(([n]) => n).slice(0, 1);
+    if (!names.length && /(인증서|인증\s*(번호|유효|범위|기관)|인중|certificate|경영\s*시스템)/i.test(t)) names.push(...[...new Set([...t.matchAll(/ISO (\d{4,5})/g)].map((m) => `ISO ${m[1]} 인증서`))]);
+    if (!names.length) return;
+    const no = (t.match(/제\s*(\d[\d-]{0,18}\d|\d)\s*호/) || [])[1] || null;
+    const at = t.search(/유효\s*기간|만료|valid|expir/i), D = at < 0 ? [] : [...t.slice(at, at + 140).matchAll(/(20\d\d)\D{0,4}(1[0-2]|0?[1-9])\D{1,4}(3[01]|[12]\d|0?[1-9])(?!\d)/g)].map((m) => `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`).sort();
+    names.forEach((n) => { if (!out.some((o) => o.n === n && o.u === x.url)) out.push({ n, no, until: D.length ? D[D.length - 1] : null, u: x.url, conf: x.conf }); });
+  });
   return out;
 }
 // 읽은 글자를 본문과 같은 규칙으로 다시 훑어 심층분석 결과(state.data.tabs)에 「이미지」 근거로 더한다
@@ -1165,14 +1262,18 @@ function mergeOcrIntoDeep(state, imgs) {
   const tabs = d.tabs || (d.tabs = {});
   const found = { cert: 0, equip: 0, capa: 0 };
   const whereOf = (re) => { const hit = withText.find((x) => re.test(x.text)); return hit ? hit.file : '이미지'; };
+  withText.forEach((x) => { x.text = ocrFixIso(x.text); });
   const all = withText.map((x) => x.text).join('\n');
+  const docs = readCertDocs(withText); if (docs.length) d.certDocs = docs;
+  const docHas = (label) => docs.find((o) => (/^ISO \d/.test(o.n) ? label.startsWith(o.n.replace(' 인증서', '')) : /^CGMP/.test(o.n) ? /^CGMP/.test(label) : false));
+  (tabs.cert || []).forEach((c) => { if (c.level !== 'own' && c.level !== 'conflict' && docHas(c.label)) Object.assign(c, { level: 'own', why: null, page: docHas(c.label).u }); });
   // 인증
   const have = new Set((tabs.cert || []).map((c) => c.label));
   CERT_PATTERNS.forEach((c) => {
     if (have.has(c.label) || !c.re.test(all)) return;
     const ev = pickSentences(all, c.re, { cap: 1 })[0] || null;
     const img = withText.find((x) => c.re.test(x.text));
-    (tabs.cert || (tabs.cert = [])).push({ label: c.label, grp: c.grp, evidence: `[이미지 글자 · ${whereOf(c.re)}] ${ev ? ev.slice(0, 100) : ''}`, ocr: true, page: img ? img.url : null, ...certOwnership(ev) });
+    (tabs.cert || (tabs.cert = [])).push({ label: c.label, grp: c.grp, evidence: `[이미지 글자 · ${whereOf(c.re)}] ${ev ? ev.slice(0, 100) : ''}`, ocr: true, page: img ? img.url : null, ...(docHas(c.label) ? { level: 'own', why: null } : certOwnership(ev)) });
     found.cert++;
   });
   // 설비·인증 용어
@@ -1200,7 +1301,8 @@ function mergeOcrIntoDeep(state, imgs) {
     (tabs.capa || (tabs.capa = [])).push({ ...c, context: `[이미지 · ${x.file}] ${c.context}`, ocr: true, page: x.url });
     found.capa++;
   }));
-  state.ocr = { at: Date.now(), tried: imgs.length, read: withText.length, found,
+  const own = (tabs.cert || []).filter((c) => c.level === 'own').map((c) => c.label); if (own.length) d.quality_certifications = own;
+  state.ocr = { at: Date.now(), docs: docs.length, tried: imgs.length, read: withText.length, found,
     imgs: imgs.map((x) => ({ url: x.url, page: x.page, file: x.file, conf: x.conf, text: (x.text || '').slice(0, 1200) })) };
   if (state.err && (found.cert || found.equip || found.capa)) state.err = null;
   return state;
@@ -1211,13 +1313,13 @@ function ocrBlockHtml(state) {
   if (state.ocrBusy) return `<div class="sd-ocr busy"><b>이미지 글자 읽기</b><span class="sd-ocr-msg">${esc(state.ocrBusy)}</span><i class="sd-ocr-bar"><i style="width:${state.ocrPct || 4}%"></i></i></div>`;
   if (O) {
     const f = O.found || {};
-    const sum = [f.cert ? `인증 ${f.cert}` : '', f.equip ? `설비 용어 ${f.equip}` : '', f.capa ? `생산능력 수치 ${f.capa}` : ''].filter(Boolean).join(' · ');
+    const sum = [O.docs ? `인증서 ${O.docs}` : '', f.cert ? `인증 ${f.cert}` : '', f.equip ? `설비 용어 ${f.equip}` : '', f.capa ? `생산능력 수치 ${f.capa}` : ''].filter(Boolean).join(' · ');
     return `<div class="sd-ocr done"><b>이미지 글자 읽기</b><span>${O.tried}장 읽음 · 글자 있는 이미지 ${O.read}장${sum ? ` → 새로 찾은 것: <em>${esc(sum)}</em>` : ' → 새로 더할 내용 없음'}</span>`
       + (O.imgs.some((x) => x.text) ? `<details class="sd-ocr-raw"><summary>읽은 원문 보기</summary>${O.imgs.filter((x) => x.text).map((x) => `<div class="sd-ocr-it"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.file)}</a><small>인식 신뢰도 ${x.conf}%</small><pre>${esc(x.text)}</pre></div>`).join('')}</details>` : '')
       + '<small class="sd-mini">글자 인식은 그림 품질에 따라 틀릴 수 있습니다 — 「이미지」 표시가 붙은 항목은 원본 그림으로 확인하세요.</small></div>';
   }
   if (!c.length) return '';
-  return `<div class="sd-ocr"><b>이미지 글자 읽기</b><span>홈페이지 이미지 ${c.length}장 중 설비·인증·소개 그림을 골라 글자를 읽습니다 (최대 10장 · 30초~1분)</span>`
+  return `<div class="sd-ocr"><b>이미지 글자 읽기</b><span>홈페이지 이미지 ${c.length}장 중 설비·인증·소개 그림을 골라 글자를 읽습니다 (최대 16장 · 30초~1분)</span>`
     + '<button type="button" class="nb-btn sm dark sd-ocr-run">이미지 글자 읽기</button>'
     + (state.ocrErr ? `<small class="sd-ocr-err">${esc(state.ocrErr)}</small>` : '') + '</div>';
 }
@@ -1279,6 +1381,7 @@ async function siteDeepHeuristic(name, hpUrl, seeds) {
   // 인증은 '보유'로 판정된 것만 사실 필드에 넣는다. 언급뿐인 것은 아래 탭에 별도 표시한다.
   const certAll = CERT_PATTERNS.filter((c) => c.re.test(T)).map((c) => {
     const ev = pickSentences(T, c.re, { cap: 1 })[0] || null;
+    if (ev && /^[A-Za-z][\w -]{0,20}$/.test(ev) && !/\s/.test(ev)) return { label: c.label, grp: c.grp, evidence: `그림 파일명 「${ev}」`, level: 'mention', why: '그림 이름에서만 확인' };
     return { label: c.label, grp: c.grp, evidence: ev ? ev.slice(0, 110) : null, ...certOwnership(ev) };
   });
   const quality_certifications = arrOrNull(certAll.filter((c) => c.level === 'own').map((c) => c.label));
@@ -1294,7 +1397,7 @@ async function siteDeepHeuristic(name, hpUrl, seeds) {
   const production_items = arrOrNull(clean(pickSentences(T, /(출시|납품|수상|대표\s*제품|주요\s*제품|베스트셀러|히트\s*상품|개발\s*완료|런칭)/i, { cap: 8 }))
     // 제품명·제형이 실제로 들어간 문장만 — 홍보 서술은 제외
     .filter((x) => PROD_CATS.some(([, re]) => re.test(x)) || /(브랜드|제품|라인업|시리즈)/.test(x)).slice(0, 4));
-  const production_sites = arrOrNull(clean(pickSentences(T, /(제\s*\d\s*공장|본사\s*공장|생산\s*(공장|사업장|시설)|제조소).{0,60}(시|군|구|도)\b|(경기|서울|인천|부산|대구|충|전|경|강원|제주)[^\n]{0,40}(공장|생산)/, { cap: 3 })));
+  const production_sites = arrOrNull(clean(pickSentences(T, /(제\s*\d\s*공장|본사\s*공장|생산\s*(공장|사업장|시설)|제조소).{0,60}(시|군|구|도)\b|(경기|서울|인천|부산|대구|대전|울산|세종|충청|충북|충남|전라|전북|전남|경상|경북|경남|강원|제주)[^\n]{0,40}(공장|제조소|생산\s*(시설|기지|사업장))/, { cap: 3 })));
   const rnd = /(기업부설연구소|부설\s*연구소|R\s*&?\s*D\s*(센터|연구소)|연구개발\s*(센터|본부)|기술연구원)/i.test(T);
   const rnd_centers = rnd ? ['기업부설연구소·R&D 조직 언급(홈페이지 게재)'] : null;
   const capa = extractCapaSnippets(T);
@@ -1474,19 +1577,17 @@ function extContacts(text, html) {
 }
 
 // ── 채용사이트 연락처 중 이 업체 것만 ──
-// 공고는 채용 대행사·파견업체가 대신 올리기도 해서 그쪽 담당자의 메일·휴대폰이 적혀 있다(한국콜마 공고의
-// 다른 회사 도메인 메일). 회사 도메인 메일은 홈페이지와 같은 이름이거나 상호를 딴 주소일 때만 받는다.
-// 네이버·지메일 같은 개인 메일은 소규모 업체가 실제로 쓰므로 남긴다.
-// 다른 회사 메일이 있던 페이지의 전화번호, 그리고 그런 공고가 하나라도 있는 업체의 휴대폰 번호도 함께 뺀다.
+// 공고에는 채용 대행사·담당자 개인의 메일과 휴대폰이 적힌다(한국콜마 공고의 다른 회사 메일과 010 번호).
+// 회사 도메인(홈페이지와 같은 이름이거나 상호를 딴 주소) 메일만 회사 것으로 보고, 전화는 그 메일이 함께 적힌
+// 공고의 유선번호만 홈페이지 찾기의 단서로 쓴다. 화면의 대표번호로는 쓰지 않는다(contactOf).
 const FREE_MAIL_RE = /^(gmail|naver|daum|hanmail|kakao|nate|hotmail|outlook|live|yahoo|icloud|korea|paran|empas|dreamwiz|lycos|chol|hanafos)\.(com|net|co\.kr)$/;
 const hostLabel = (h) => { const p = String(h || '').toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#:].*$/, '').split('.').filter(Boolean); if (p.length < 2) return ''; const n = p.length > 2 && /^(co|or|ne|go|re|pe|ac)$/.test(p[p.length - 2]) ? 3 : 2; return p[p.length - n] || ''; };
 function ownHireContacts(contacts, name, hosts) {
   const tels = (contacts && contacts.tels) || [], emails = (contacts && contacts.emails) || [];
   const mine = new Set((hosts || []).map(hostLabel).filter(Boolean));
-  const own = (v) => { const d = String(v || '').split('@')[1] || ''; return FREE_MAIL_RE.test(d) || mine.has(hostLabel(d)) || domainAffinity(name, `${hostLabel(d)}.com`); };
-  const out = emails.filter((x) => !own(x.v)), bad = new Set(out.map((x) => x.link));
-  const ok = new Set(emails.filter((x) => own(x.v)).map((x) => x.link));
-  return { emails: emails.filter((x) => own(x.v)), tels: tels.filter((x) => !bad.has(x.link) && !(out.length && /^01/.test(x.v) && !ok.has(x.link))) };
+  const own = (v) => { const d = String(v || '').split('@')[1] || ''; return !!d && !FREE_MAIL_RE.test(d) && (mine.has(hostLabel(d)) || domainAffinity(name, `${hostLabel(d)}.com`)); };
+  const good = emails.filter((x) => own(x.v)), ok = new Set(good.map((x) => x.link));
+  return { emails: good, tels: tels.filter((x) => ok.has(x.link) && !/^01/.test(x.v)) };
 }
 
 // ── 업체 소재 시·군 ──
@@ -6261,6 +6362,7 @@ function sdManualRow(base) {
     `<span class="sd-hint">추적이 실패했거나 다른 사이트가 잡혔을 때, 정확한 주소를 넣고 다시 분석하세요.</span>` +
     `</div>`;
 }
+const certUntil = (o) => (!o.until ? '' : o.until < new Date().toISOString().slice(0, 10) ? `<b class="sd-late">${esc(o.until)} 지남</b>` : `${esc(o.until)}까지`);
 function renderSiteDeepInto(box, state) {
   if (state.loading) {
     box.innerHTML = '<h4>홈페이지 심층분석 <span>홈페이지 조사 중…</span></h4>' +
@@ -6337,7 +6439,7 @@ function renderSiteDeepInto(box, state) {
     const CONF = { high: ['확실', 'ec-high'], mid: ['추정', 'ec-mid'], low: ['약한 추정', 'ec-low'] };
     // ── 탭 헤더 ──
     const defs = [
-      { id: 'cert', label: '인증', n: certs.length + nTerms(certTerms) },
+      { id: 'cert', label: '인증', n: certs.length + nTerms(certTerms) + (d.certDocs || []).length },
       { id: 'equip', label: '설비', n: equip.length + nTerms(equipTerms) },
       { id: 'capa', label: '생산CAPA', n: capa.length },
       { id: 'etc', label: '기타', n: etcRows.length + (kw.length ? 1 : 0) },
@@ -6349,8 +6451,10 @@ function renderSiteDeepInto(box, state) {
 
     // ── ① 인증 ──
     html += `<div class="sd-pane${'cert' === first ? ' on' : ''}" data-pane="cert">`;
-    if (!certs.length && !certTerms.length) html += '<div class="sd-none">홈페이지에서 인증 표기를 찾지 못했습니다.</div>';
+    const docs = d.certDocs || [];
+    if (!certs.length && !certTerms.length && !docs.length) html += '<div class="sd-none">홈페이지에서 인증 표기를 찾지 못했습니다.</div>';
     else {
+      if (docs.length) html += `<div class="sd-sec">인증서 그림에서 읽은 내용 <em>${docs.length}건</em></div><table class="sd-docs"><thead><tr><th>문서</th><th>번호</th><th>유효기간</th></tr></thead><tbody>${docs.map((o) => `<tr><td><a href="${esc(o.u)}" target="_blank" rel="noopener">${esc(o.n)}</a></td><td>${o.no ? `제${esc(o.no)}호` : ''}</td><td>${certUntil(o)}</td></tr>`).join('')}</tbody></table><div class="sd-mini">그림 글자를 읽은 값이라 숫자가 틀릴 수 있습니다. 문서 이름을 누르면 원본 그림이 열립니다. 기한이 지난 것은 홈페이지에 옛 인증서가 올라가 있을 뿐일 수 있으니 갱신본을 요청하세요.</div>`;
       const byGrp = {};
       certs.forEach((c) => { (byGrp[c.grp || '기타'] = byGrp[c.grp || '기타'] || []).push(c); });
       for (const [grp, list] of Object.entries(byGrp)) {
@@ -6392,7 +6496,7 @@ function renderSiteDeepInto(box, state) {
               `<div class="eq-ev">${(it.evidence || []).map((e) => esc(e)).join(' · ')}</div></li>`;
           }).join('') + '</ul>';
       }
-      html += `<div class="sd-mini">이미지 ${eqi ? (eqi.imageCount || 0) : 0}장 분석 — 사진 속 글자는 읽지 못하며 파일명·alt·본문 문구 기반입니다. 실물·대수는 방문 확인.</div>`;
+      html += `<div class="sd-mini">이미지 ${eqi ? (eqi.imageCount || 0) : 0}장의 이름과 본문 문구로 판정했습니다${state.ocr ? ` · 글자는 ${state.ocr.tried}장을 읽었습니다` : ''}. 실물·대수는 방문 확인.</div>`;
     }
     html += '</div>';
 
@@ -7265,17 +7369,18 @@ function renderVerdict(report) {
   return box;
 }
 
-// 업체명 옆 대표번호·대표메일 — 홈페이지 > 채용사이트(이 업체 것만) > 공장등록 순. 여러 곳에서 같은 값이 나오면 그만큼 믿을 만하다.
+// 업체명 옆 대표번호·대표메일 — 회사가 직접 올린 곳만: 확정된 홈페이지 > 공장등록 신고. 채용사이트 값은 회사 도메인
+// 메일만 받고, 전화는 앞의 두 곳과 같을 때 출처로만 덧붙인다. 확인된 것이 없으면 비워 둔다.
 function contactOf(report) {
   const hp = report._homepage && report._homepage.proposed ? report._homepage.proposed : null;
   const hr = report.hiring || {};
   const hc = ownHireContacts(hr.contacts, report.meta && report.meta.vendor_name, [hp && (hp.host || hp.url), report.meta && report.meta.factory_homepage, ...(hr.hpHints || [])]);
   const fct = ((report.capacity || []).find((x) => x.key === '공장 연락처' && x.value) || {});
-  const pick = (hpV, list, extra) => {
+  const pick = (hpV, list, extra, allowHire) => {
     const all = [];
     if (hpV) all.push({ v: hpV, src: '홈페이지', link: hp.url });
-    (list || []).forEach((x) => all.push({ v: x.v, src: '채용사이트', link: x.link }));
     if (extra) all.push(extra);
+    (list || []).forEach((x) => { if (allowHire || all.some((y) => y.v === x.v)) all.push({ v: x.v, src: '채용사이트', link: x.link }); });
     if (!all.length) return null;
     const n = (v) => all.filter((x) => x.v === v).length;
     const top = all[0];
@@ -7284,8 +7389,8 @@ function contactOf(report) {
   };
   const fctTel = fct.value ? fmtTel(fct.value) : null;
   return {
-    tel: pick(hp && hp.contact && hp.contact.tel, hc.tels, fctTel ? { v: fctTel, src: '공장등록' } : null),
-    email: pick(hp && hp.contact && hp.contact.email, hc.emails, null),
+    tel: pick(hp && hp.contact && hp.contact.tel, (hr.contacts || {}).tels, fctTel ? { v: fctTel, src: '공장등록' } : null),
+    email: pick(hp && hp.contact && hp.contact.email, hc.emails, null, true),
   };
 }
 function contactHtml(report) {
@@ -8989,7 +9094,10 @@ function render(report, opts = {}) {
     const hpBox = el('div', 'hpbox');
     blocks.appendChild(hpBox);
     // 심층분석 결과를 그린 뒤, 수동 주소 입력 UI에 이벤트를 다시 연결(innerHTML 교체로 리스너가 날아감)
-    const paintDeep = (state) => {
+    const paintDeep = (state, step) => {
+      const bar = step && sdBox.querySelector('.sd-ocr');
+      if (bar) { bar.outerHTML = ocrBlockHtml(state); return; }   // 진행 표시만 바꾼다 — 읽던 탭이 처음으로 돌아가지 않게
+      const tab = (sdBox.querySelector('.sd-tab.on') || { dataset: {} }).dataset.tab;
       renderSiteDeepInto(sdBox, state);
       // 탭 전환(인증/설비/생산CAPA/기타) — innerHTML 교체 후 매번 다시 연결
       sdBox.querySelectorAll('.sd-tab').forEach((btn) => {
@@ -8999,22 +9107,21 @@ function render(report, opts = {}) {
           sdBox.querySelectorAll('.sd-pane').forEach((p) => p.classList.toggle('on', p.dataset.pane === id));
         });
       });
+      { const t = tab && sdBox.querySelector(`.sd-tab[data-tab="${tab}"]`); if (t) t.click(); }
       // 이미지 글자 읽기(OCR) — 진행 상황을 같은 자리에서 보여 주고, 끝나면 결과에 「이미지」 근거로 합친다
       const ocrBtn = sdBox.querySelector('.sd-ocr-run');
       if (ocrBtn) ocrBtn.addEventListener('click', () => {
         const st = report._siteDeep; if (!st || st.ocrBusy) return;
         st.ocrErr = null; st.ocrBusy = 'OCR 엔진을 불러오는 중…'; st.ocrPct = 4; paintDeep(st);
         Object.defineProperty(st, '_ocrLive', { configurable: true, writable: true, value: true });   // 저장본에는 남지 않는 표식
-        runSiteOcr(st.ocrCands || [], (i, n, msg) => { st.ocrBusy = msg; st.ocrPct = n ? Math.round(8 + (i / n) * 88) : 6; if (report._siteDeep === st) paintDeep(st); })
+        runSiteOcr(st.ocrCands || [], (i, n, msg) => { st.ocrBusy = msg; st.ocrPct = n ? Math.round(8 + (i / n) * 88) : 6; sdLive(report, st, true); })
           .then((imgs) => {
             st.ocrBusy = null;
             if (!imgs.length) { st.ocrErr = '글자를 읽을 만한 이미지를 받지 못했습니다(이미지 차단·작은 그림뿐)'; }
             else { mergeOcrIntoDeep(st, imgs); reconcileDeep(st, report); }
-            if (report._siteDeep === st) paintDeep(st);
-            refreshProductLines(report); refreshVisitChecklist(report); saveLastReport(report);
-            if (typeof refreshBrief === 'function') refreshBrief(report);
+            sdDone(report, st);
           })
-          .catch((e) => { st.ocrBusy = null; st.ocrErr = (e && e.message) || 'OCR 실패'; if (report._siteDeep === st) paintDeep(st); });
+          .catch((e) => { st.ocrBusy = null; st.ocrErr = (e && e.message) || 'OCR 실패'; sdLive(report, st); });
       });
       const go = sdBox.querySelector('.sd-go');
       const inp = sdBox.querySelector('.sd-url');
@@ -9030,9 +9137,12 @@ function render(report, opts = {}) {
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
     };
     // url 인자를 주면 그 주소로, 없으면 추적된 홈페이지로 분석
+    Object.defineProperty(report, '_paintDeep', { configurable: true, writable: true, value: paintDeep });
     const runDeep = (url, auto) => {
-      report._siteDeep = { loading: true };
-      paintDeep(report._siteDeep);
+      const L = { loading: true, _live: true };
+      Object.defineProperty(L, '_live', { enumerable: false, value: true });
+      report._siteDeep = L;
+      paintDeep(L);
       // 확정 사이트 우선. 확정 실패라도 최고점 후보(2점 이상)가 있으면 그걸로라도 분석한다
       // — "홈페이지 미확보"로 아무것도 못 보여주는 것보다 낫고, 출처는 화면에 그대로 표시된다.
       const hp = report._homepage;
@@ -9050,19 +9160,17 @@ function render(report, opts = {}) {
       }
       siteDeepAnalyze(report.meta.vendor_name, hpUrl, seeds, { noLlm: !!auto })
         .then((state) => {
-          report._siteDeep = reconcileDeep(state, report);   // 공식 API와 대조해 모순을 표시
-
-          paintDeep(report._siteDeep);
-          if (typeof refreshBrief === 'function') refreshBrief(report);   // 역량 요약의 설비·인증·CAPA
-          // 본문이 적은(이미지 위주·SPA) 사이트는 이미지 글자 읽기를 바로 이어서 돌린다
-          { const st = report._siteDeep, hv = st && st.harvest;
-            const thin = hv && (hv.thin || (hv.siteType && (hv.siteType.imgHeavy || hv.siteType.spa)) || (hv.chars || 0) < 3000);
-            if (st && thin && (st.ocrCands || []).length && !st.ocr && !st.ocrBusy) { const b = sdBox.querySelector('.sd-ocr-run'); if (b) setTimeout(() => b.click(), 300); } }
-          refreshProductLines(report);   // 홈페이지 제품 분류를 생산 제품군 카드의 '추정' 근거로
-          refreshVisitChecklist(report); // 인증·제형·설비 확인항목을 체크리스트에 반영
-          saveLastReport(report);
+          const to = sdOwner(report, L), st = reconcileDeep(state, to);   // 공식 API와 대조해 모순을 표시
+          to._siteDeep = st;
+          sdDone(to, st);
+          // 설비·인증 그림이 있거나 본문이 적은(이미지 위주·SPA) 사이트는 이미지 글자 읽기를 바로 이어서 돌린다.
+          // 첫 실행에 인식 모델 10MB를 받으므로 데이터 절약 모드이거나, 휴대폰에서 본문이 충분하면 버튼으로 남긴다
+          const hv = st.harvest, C = st.ocrCands || [];
+          const thin = hv && (hv.thin || (hv.siteType && (hv.siteType.imgHeavy || hv.siteType.spa)) || (hv.chars || 0) < 3000);
+          const save = navigator.connection && navigator.connection.saveData, wide = window.matchMedia('(min-width: 768px)').matches;
+          if (C.length && !st.ocr && !st.ocrBusy && !save && (thin || (wide && C.some((c) => c.score >= 4)))) setTimeout(() => { const b = document.querySelector('.sdbox .sd-ocr-run'); if (b && currentReport && currentReport._siteDeep === st) b.click(); }, 300);
         })
-        .catch((e) => { report._siteDeep = { err: e && e.message ? e.message : String(e), base: hpUrl }; paintDeep(report._siteDeep); });
+        .catch((e) => { const to = sdOwner(report, L), st = { err: e && e.message ? e.message : String(e), base: hpUrl }; to._siteDeep = st; sdLive(to, st); });
     };
     if (report._homepage !== undefined) {
       renderHomepageInto(hpBox, report._homepage);
@@ -9085,7 +9193,10 @@ function render(report, opts = {}) {
     // 🔬 홈페이지 심층분석 — 버튼 실행(비용/시간 소요). 결과 캐시.
     const sdBox = el('div', 'sdbox');
     blocks.appendChild(sdBox);
-    if (report._siteDeep && (report._siteDeep.data || report._siteDeep.err)) {
+    // 저장본에 '조사 중'이 남은 채 다시 열렸으면 처음부터 다시 돌린다
+    if (report._siteDeep && report._siteDeep.loading && !report._siteDeep._live) delete report._siteDeep;
+    if (report._siteDeep && report._siteDeep.loading) paintDeep(report._siteDeep);
+    else if (report._siteDeep && (report._siteDeep.data || report._siteDeep.err)) {
       // 읽는 도중 저장된 리포트를 다시 열면 '읽는 중'이 멈춘 채 남는다 — 다시 누를 수 있게 푼다
       if (report._siteDeep.ocrBusy && !report._siteDeep._ocrLive) report._siteDeep.ocrBusy = null;
       paintDeep(report._siteDeep);
@@ -9165,6 +9276,19 @@ function render(report, opts = {}) {
 const LIVE_SRC_NAME = { finance: '금융위 재무', rpt: '식약처 보고품목', nps: '국민연금', maker: '식약처 제조업', nedrug: '의약품안전나라 제조소', gmp: '식약처 CGMP',
   factory: '산단공 공장등록', recall: '식약처 회수·판매중지', nts: '국세청 사업자상태', bizWeb: '웹 사업자정보', admin: '식약처 행정처분', court: '법원 회생·파산 공고', naverNews: '뉴스', cgmpNews: 'CGMP 기사', oemTrace: '웹 언급',
   hiring: '채용공고', ntsVal: '국세청 진위확인', insure: '고용·산재보험', air: '대기배출시설' };
+// 홈페이지 분석(10초~1분)이 도는 사이에 리포트가 완성본으로 바뀌면, 결과를 지금 화면의 리포트에 붙인다.
+// 예전에는 먼저 그린 리포트에만 적혀 '조사 중'에 멈추거나 「심층분석 실행」 버튼만 남았다(비앤씨화장품).
+const sdOwner = (report, st) => (currentReport && currentReport !== report && currentReport._siteDeep === st ? currentReport : report);
+function sdLive(report, st, step) { const R = sdOwner(report, st); if (R._siteDeep === st && R === currentReport && R._paintDeep) R._paintDeep(st, step); }
+function sdDone(report, st) {
+  const R = sdOwner(report, st);
+  sdLive(R, st);
+  if (typeof refreshBrief === 'function') refreshBrief(R);   // 역량 요약의 설비·인증·CAPA
+  refreshProductLines(R);    // 홈페이지 제품 분류를 생산 제품군 카드의 '추정' 근거로
+  refreshVisitChecklist(R);  // 인증·제형·설비 확인항목을 체크리스트에 반영
+  if (typeof sheetSync === 'function') sheetSync(R);
+  if (currentReport === R) saveLastReport(R);
+}
 function hookLateReport(report) {
   if (!report || !report._late || report._lateHooked) return;
   Object.defineProperty(report, '_lateHooked', { value: true });

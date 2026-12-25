@@ -324,8 +324,10 @@ const SH_ROWS = {
   },
 
   hp(R, C) {
+    const T0 = (d) => { const t = d.tabs || {}; return (t.cert || []).length || (t.equip || []).length || (t.equipTerms || []).length || (t.capa || []).length || (d.certDocs || []).length; };
     if (!C.live.hp) return null;
-    const hp = R._homepage, p = hp && hp.proposed, d = (R._siteDeep && R._siteDeep.data) || null, K = [];
+    const hp = R._homepage, p = hp && hp.proposed, S = R._siteDeep, d = (S && S.data) || null, K = [];
+    if (!p && d && S.base) K.push({ k: '유력 후보', v: `<a href="${esc(S.base)}" target="_blank" rel="noopener"><b>${esc(shHost(S.base))}</b></a> ${shMu('이 업체 것인지 확인 필요')}` });
     if (p) {
       K.push({ k: '주소', v: `<a href="${esc(p.url)}" target="_blank" rel="noopener"><b>${esc(p.host || shHost(p.url))}</b></a>`, n: `${(p.matches || []).join(', ')} 일치, 신뢰점수 ${p.score}` });
       if (p.contact && p.contact.tel) K.push({ k: '대표전화', v: `<a href="tel:${esc(p.contact.tel.replace(/\D/g, ''))}">${esc(p.contact.tel)}</a>` });
@@ -334,14 +336,30 @@ const SH_ROWS = {
       if (oo.length) K.push({ k: '사업 형태', v: esc([].concat(oo).join(', ')) });
     }
     if (d) {
-      const j = (a) => (Array.isArray(a) ? a : a ? [a] : []).map((x) => (typeof x === 'string' ? x : x.label || '')).filter(Boolean);
+      // 방문 전에 바로 쓰는 순서로 — 인증, 설비, 생산능력, 제품. 낱말만 모은 항목은 분석 상세에 둔다
+      const j = (a) => (Array.isArray(a) ? a : a ? [a] : []).map((x) => (typeof x === 'string' ? x : x.label || '')).filter(Boolean), T = d.tabs || {};
+      const list = (a, n) => { const u = [...new Set(a)]; return esc(u.slice(0, n).join(', ')) + (u.length > n ? ` ${shMu(`외 ${u.length - n}건`)}` : ''); };
+      const bare = (t) => String(t).replace(/\s*\((?!미국|중국)[^)]*\)/g, '').trim();
+      const own = (T.cert || []).filter((c) => (c.level || 'own') === 'own' && !/특허/.test(c.label)).map((c) => bare(c.label)), men = (T.cert || []).filter((c) => c.level === 'mention' && !/특허/.test(c.label)).map((c) => bare(c.label));
+      if (own.length || men.length) K.push({ k: '인증', v: (own.length ? `<b>${list(own, 8)}</b>` : '') + (men.length ? `${own.length ? '<br>' : ''}${shMu(`이름만 언급: ${[...new Set(men)].join(', ')}`)}` : '') });
+      const doc = d.certDocs || [];
+      if (doc.length) {
+        const ip = /특허증|상표|디자인|실용신안/, main = doc.filter((x) => !ip.test(x.n)), n = {}; doc.filter((x) => ip.test(x.n)).forEach((x) => { n[x.n] = (n[x.n] || 0) + 1; });
+        K.push({ k: '인증서 그림', v: [...main.map((x) => `<a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.n)}</a>${x.until ? ` ${certUntil(x)}` : ''}`), ...Object.entries(n).map(([k, v]) => `${esc(k)} ${v}건`)].join('<br>') });
+      }
+      const eq = [...(T.equipTerms || []).filter((g) => !/시설|안전/.test(g.grp)).flatMap((g) => g.terms || []).map((t) => String(t).replace(/\s*\(이미지\)$/, '')), ...(T.equip || []).filter((x) => x.confidence !== 'low').map((x) => bare(x.label))];
+      if (eq.length) K.push({ k: '설비', v: list(eq, 10) });
+      const cp = (T.capa || []).map((c) => `${c.kind} ${c.value}`.replace(/\s+/g, ' ')); if (cp.length) K.push({ k: '생산능력', v: list(cp, 5) });
+      if (j(d.product_categories).length) K.push({ k: '제품군', v: esc(j(d.product_categories).join(', ')) });
       if (j(d.export_markets).length) K.push({ k: '수출국', v: esc(j(d.export_markets).join(', ')) });
-      if (j(d.product_categories).length) K.push({ k: '제품군 표기', v: esc(j(d.product_categories).join(', ')) });
-      const q = ((d.tabs && d.tabs.certTerms) || []).flatMap((x) => x.terms || []); if (q.length) K.push({ k: '품질 시스템', v: esc([...new Set(q)].join(', ')) });
       const sz = j(d.notable).filter((x) => /대지면적.*연면적/.test(x)).map((x) => x.replace(/m\s?2/g, '㎡').replace(/\s*:\s*/g, ' ').replace(/ ㎡/g, '㎡')); if (sz.length) K.push({ k: '부지·연면적', v: esc(sz.slice(0, 3).join(', ')) });
-      if (j(d.production_sites).length) K.push({ k: '생산지·소식', v: esc([...new Set(j(d.production_sites).map((x) => x.slice(0, 60)))].slice(0, 2).join(', ')) });
-      if (j(d.rnd_centers).length) K.push({ k: '연구소', v: esc(j(d.rnd_centers).slice(0, 2).join(', ')) });
+      if (j(d.production_sites).length) K.push({ k: '생산지', v: esc([...new Set(j(d.production_sites).map((x) => x.slice(0, 60)))].slice(0, 2).join(', ')) });
+      if (j(d.rnd_centers).length) K.push({ k: '연구소', v: '있음(홈페이지 표기)' });
     }
+    const hv = (S && S.harvest) || {};
+    const scope = S && S.loading ? '설비·인증을 찾는 중입니다' : S && S.ocrBusy ? '그림 속 글자를 읽는 중입니다. 끝나면 인증서와 설비가 더해집니다'
+      : d ? [`${(S.pages || []).length}쪽`, (hv.pdfs || []).length ? `소개서 PDF ${hv.pdfs.length}건` : '', S.ocr ? `그림 ${S.ocr.tried}장` : ''].filter(Boolean).join(', ') + '을 읽었습니다' + (T0(d) ? '' : '. 인증·설비·생산능력 표기는 없었습니다') : '';
+    if (scope) K.push({ k: '확인 범위', v: shMu(scope) });
     const o = SH.ui.more.hp != null ? SH.ui.more.hp : !d;
     return { s: p ? `근거 ${(p.matches || []).length}종 일치` : hp === undefined ? '찾는 중' : shSt('찾지 못함', 'wv'), h: shKv(K) + `<button type="button" class="sh-mr" data-sh-more="hp" data-sh-flip="${o ? 0 : 1}" aria-expanded="${o}">${o ? '분석 상세 접기' : '다른 후보, 주소 직접 입력, 분석 상세 보기'}</button><div data-sh-live="hp"${o ? '' : ' hidden'}></div>` };
   },
@@ -488,6 +506,6 @@ function sheetArea(o) {
     + row('입지', pl ? pl.badge : '', pl ? pl.html + notes(pl.src) : '')
     + full('로드뷰', esc(shAddr(ui.rvSite || curAddr)), '<div data-slot="rv"></div>', 'sh-rv')
     + full('3D 규모 비교', o.cmp.badge || '', o.cmp.html + notes(o.cmp.src), 'at-cat sh-3d')
-    + (o.truck ? row('물류', o.truck.badge, o.truck.html + notes(o.truck.src)) : '')
+    + (o.truck ? row('물류', o.truck.badge, `<details class="at-more"${ui.truck ? ' open' : ''} data-ui-truck><summary>차량 진입, 상하차 조건 자세히 보기</summary>${o.truck.html}${notes(o.truck.src)}</details>`) : '')
     + (o.air ? row(o.air.title, '', o.air.html + notes(o.air.src)) : '') + '</div>';
 }

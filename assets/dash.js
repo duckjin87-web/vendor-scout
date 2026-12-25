@@ -80,7 +80,7 @@ function dashSheet(box, kind) {
 // 전국 → 시·도 → 시·군·구 → 업체. 업체 수는 주소로 세고, 점은 좌표가 확인된 업체만 찍는다.
 // 자료: data/growth/map-areas.json(경계) · map-firms.json(업체, 매일 — scripts/build-map.mjs)
 const DM = { F: ['전체', '급성장 20점 이상', '최근 1년 허가', 'CGMP 적합'], ID: 0, N: 1, ADDR: 2, AREA: 3, P: 4, SC: 5, GMP: 6, CUR: 7, DIF: 8, BZ: 9, X: 10, Y: 11 };
-const dmSt = { f: 0, mode: 1, sido: null, sgg: null, sel: null, spot: null, view: null, q: '', box: null, load: null, A: [], B: [], R: [], meta: null, raf: 0 };
+const dmSt = { f: 0, mode: 1, sido: null, sgg: null, sel: null, spot: null, view: null, free: null, q: '', box: null, drag: null, pts: new Map(), load: null, A: [], B: [], R: [], meta: null, raf: 0 };
 try { if (localStorage.getItem('vs_dmap_mode') === '0') dmSt.mode = 0; } catch { /* 기본은 숫자 묶음 */ }
 const dmN = (n) => Number(n).toLocaleString('ko-KR');
 const dmD8 = (() => { const d = new Date(Date.now() - 365 * 864e5); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; })();
@@ -90,19 +90,56 @@ const dmArea = () => dmSt.B.find((x) => x.s === dmSt.sido && x.n === dmSt.sgg);
 const dmFirms = () => dmArea().rows.filter((r) => dmPass(r));
 const dmQ = (s) => document.querySelector(`#dmap ${s}`);
 
-function dmLoad() {
-  if (dmSt.load) return dmSt.load;
+function dmLoad(bust) {
+  if (dmSt.load && !bust) return dmSt.load;
   const get = (f, v) => fetch(`data/growth/${f}?v=${v}`, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
-  dmSt.load = Promise.all([get('map-areas.json', BUILD), get('map-firms.json', `${BUILD}-${new Date().toISOString().slice(0, 10)}`)]).then(([m, r]) => {
-    dmSt.A = m.filter((x) => x.t === 'sido'); dmSt.B = m.filter((x) => x.t === 'sgg');
-    dmSt.meta = r[0]; dmSt.R = r.slice(1);
-    dmSt.B.forEach((x) => { x.rows = []; });
-    dmSt.R.forEach((x) => dmSt.B[x[DM.AREA]].rows.push(x));
-    const cnt = (rs) => DM.F.map((_, f) => rs.filter((x) => dmPass(x, f)).length);
-    dmSt.B.forEach((x) => { x.rows.sort((a, b) => b[DM.SC] - a[DM.SC] || (b[DM.CUR] || 0) - (a[DM.CUR] || 0) || a[DM.N].localeCompare(b[DM.N], 'ko')); x.v = cnt(x.rows); });
-    dmSt.A.forEach((a) => { a.v = DM.F.map((_, f) => dmSt.B.filter((x) => x.s === a.n).reduce((t, x) => t + x.v[f], 0)); });
+  dmSt.load = Promise.all([get('map-areas.json', BUILD), get('map-firms.json', `${BUILD}-${bust || new Date().toISOString().slice(0, 10)}`)]).then(([m, r]) => {
+    dmSt.A = m.filter((x) => x.t === 'sido'); dmSt.B = m.filter((x) => x.t === 'sgg'); dmSt.P = m.find((x) => x.t === 'proj');
+    dmSt.meta = r[0]; dmSt.base = r.slice(1); dmMerge();
   }).catch((e) => { dmSt.load = null; throw e; });
   return dmSt.load;
+}
+// 주소 앞 두 마디로 지도 칸을 정한다(scripts/build-map.mjs의 areaOf와 같은 규칙)
+const DM_SIDO = { 서울: '서울', 부산: '부산', 대구: '대구', 인천: '인천', 대전: '대전', 울산: '울산', 세종: '세종', 경기: '경기', 강원: '강원', 충청북: '충북', 충북: '충북', 충청남: '충남', 충남: '충남', 전북: '전북', 전라북: '전북', 전남: '전남광주', 전라남: '전남광주', 광주: '전남광주', 경상북: '경북', 경북: '경북', 경상남: '경남', 경남: '경남', 제주: '제주' };
+function dmAreaIdx(addr) {
+  const w = String(addr || '').trim().split(/\s+/), sd = DM_SIDO[Object.keys(DM_SIDO).sort((a, b) => b.length - a.length).find((k) => (w[0] || '').startsWith(k))]; let n = w[1] || '', s = sd;
+  if (sd === '세종') n = '세종시';
+  if (sd === '인천') n = /^(서구|서해구|검단구)$/.test(n) ? '서해구·검단구' : /^(중구|동구|제물포구|영종구)$/.test(n) ? '제물포구·영종구' : n === '남구' ? '미추홀구' : n;
+  if (sd === '전남광주' && /구$/.test(n)) n = `광주 ${n}`;
+  if (n === '군위군') s = '대구';
+  return dmSt.B.findIndex((x) => x.s === s && x.n === n);
+}
+// 제조업 등록 현황 탭의 「현시점 대조」로 찾은 신규 업체를 지도에도 더한다(다음 집계 전까지). 이미 있는 업체는 건너뛴다
+function dmMerge() {
+  const L = typeof mkState !== 'undefined' && mkState.live && mkState.live.added ? mkState.live : null, ids = new Set(dmSt.base.map((r) => r[0]));
+  dmSt.live = (L ? L.added : []).filter((r) => !ids.has(r.id)).map((r) => { const k = dmAreaIdx(r.a), c = (dmSt.geo || (dmSt.geo = {}))[r.id] || [null, null]; return k < 0 ? null : [r.id, r.n, r.a.split(/\s+/).slice(1).join(' '), k, String(r.p || '').replace(/\D/g, ''), 0, 0, null, null, r.bz || '', c[0], c[1]]; }).filter(Boolean);
+  dmSt.liveAt = L && dmSt.live.length ? L.at : null;
+  dmSt.R = [...dmSt.base, ...dmSt.live];
+  dmSt.B.forEach((x) => { x.rows = []; });
+  dmSt.R.forEach((x) => dmSt.B[x[DM.AREA]].rows.push(x));
+  const cnt = (rs) => DM.F.map((_, f) => rs.filter((x) => dmPass(x, f)).length);
+  dmSt.B.forEach((x) => { x.rows.sort((a, b) => b[DM.SC] - a[DM.SC] || (b[DM.CUR] || 0) - (a[DM.CUR] || 0) || a[DM.N].localeCompare(b[DM.N], 'ko')); x.v = cnt(x.rows); });
+  dmSt.A.forEach((a) => { a.v = DM.F.map((_, f) => dmSt.B.filter((x) => x.s === a.n).reduce((t, x) => t + x.v[f], 0)); });
+}
+// 명단이 바뀌었을 때(현시점 대조가 끝남 · 새 집계가 올라옴) 지도를 맞춘다. bust면 파일을 새로 받는다
+async function dmSync(bust) {
+  if (!dmSt.load && !bust) return;
+  try { await dmLoad(bust); } catch { return; }
+  const old = dmSt.sel && dmSt.sel[0]; dmMerge(); dmSt.spot = null; dmSt.sel = old ? dmSt.R.find((r) => r[0] === old) || null : null;
+  const draw = () => { const V = dmQ('.dm-v'); if (V && V.clientWidth) { dmSt.box = dmTarget(); dmAll(); } };
+  draw();
+  // 새 업체의 위치(번지까지 맞은 결과만)
+  const P = dmSt.P, todo = dmSt.live.filter((r) => r[DM.X] == null && !(r[0] in dmSt.geo)).slice(0, 40);
+  if (!P || !todo.length || !getProxy()) return;
+  await mapLimit(todo, 4, async (r) => {
+    dmSt.geo[r[0]] = [null, null];
+    try {
+      const full = mkState.live.added.find((x) => x.id === r[0]).a.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), q = (full.match(/^(.*?\S(?:로|길)\s*\d+(?:-\d+)?)/) || [full, full])[1];
+      const j = await proxyOnlyGet('kakaoGeocode', { query: q }), d = (j.documents || []).find((x) => /^(ROAD|REGION)_ADDR$/.test(x.address_type || '') && Number(x.x) && Number(x.y));
+      if (d) dmSt.geo[r[0]] = [P.k * d.x * Math.PI / 180 + P.tx, P.ty - P.k * Math.log(Math.tan(Math.PI / 4 + d.y * Math.PI / 360))];
+    } catch { /* 위치 없이 목록에만 */ }
+  });
+  dmMerge(); draw();
 }
 
 function dmFit(b, pad = 1.12) {
@@ -113,7 +150,8 @@ function dmFit(b, pad = 1.12) {
 }
 // 시·도는 본토 테두리에 맞추되, 업체가 있는 섬 쪽 구역(인천 영종 등)의 숫자가 화면 밖으로 나가지 않게 넓힌다
 const dmSidoBox = (n) => dmSt.B.filter((x) => x.s === n && x.v[0]).reduce((b, x) => [Math.min(b[0], x.x - 3), Math.min(b[1], x.y - 3), Math.max(b[2], x.x + 3), Math.max(b[3], x.y + 3)], dmSt.A.find((x) => x.n === n).b);
-const dmTarget = () => dmFit(dmSt.view || (dmSt.sgg ? dmArea().b : dmSt.sido ? dmSidoBox(dmSt.sido) : [100, 10, 640, 850]));
+const dmLevel = () => dmFit(dmSt.sgg ? dmArea().b : dmSt.sido ? dmSidoBox(dmSt.sido) : [100, 10, 640, 850]);
+const dmTarget = () => (dmSt.free ? (([x, y, w], V) => [x, y, w, w * V.clientHeight / V.clientWidth])(dmSt.free, dmQ('.dm-v')) : dmFit(dmSt.view || (dmSt.sgg ? dmArea().b : dmSt.sido ? dmSidoBox(dmSt.sido) : [100, 10, 640, 850])));
 
 // 가까운 업체끼리 한 묶음 — 화면에서 26px 안
 function dmCluster(rows, u) {
@@ -146,7 +184,7 @@ function dmMap() {
   const cut = Array.from({ length: k5 }, (_, i) => uniq[Math.floor(i * uniq.length / k5)]), cls = (v) => (v ? cut.filter((c) => v >= c).length + 5 - k5 : 0);
   const txt = (x, y, s, size, c, w = 600) => `<text class="dm-t" x="${x}" y="${y}" font-size="${size * u}" ${c ? `fill="${c}"` : `fill="var(--text)" stroke="var(--panel)" stroke-width="${3 * u}"`} style="font-weight:${w}">${esc(s)}</text>`;
   V.setAttribute('viewBox', box.join(' '));
-  let h = sido ? dmSt.A.filter((x) => x.n !== sido).map((x) => `<path class="dm-bg" d="${x.d}"/>`).join('') : '';
+  let h = sido ? dmSt.A.filter((x) => x.n !== sido).map((x) => `<path class="dm-a dm-bg" data-dm-s="${esc(x.n)}" d="${x.d}"/>`).join('') : '';
   let legend = '';
   if (sgg) {
     h += dmSt.B.filter((x) => x.s === sido).map((x) => (x.n === sgg ? `<path class="dm-on" d="${x.d}"/>` : `<path class="dm-a dm-bg" data-dm-a="${esc(x.n)}" d="${x.d}"/>`)).join('');
@@ -162,33 +200,47 @@ function dmMap() {
   } else {
     h += rs.map((x) => `<path class="dm-a" tabindex="0" role="button" aria-label="${esc(x.n)} ${dmN(x.v[f])}곳" data-dm-a="${esc(x.n)}" style="fill:var(--dm${mode ? 0 : cls(x.v[f])})${mode ? ';stroke:var(--sh-ln)' : ''}" d="${x.d}"/>`).join('');
     const put = [], hit = (q) => put.some((p) => q[0] < p[2] && q[2] > p[0] && q[1] < p[3] && q[3] > p[1]);
-    const on = rs.filter((x) => x.v[f]).sort((a, b) => b.v[f] - a.v[f]);
+    // 붙일 자리가 없으면(세종처럼 큰 원 사이에 낀 곳) 조금 떨어진 빈자리에 쓰고 선으로 잇는다
+    const far = (cx, cy, r, w, L, O = []) => {
+      const H = L.length * 15 * u, cross = (x1, y1, x2, y2) => O.some((o) => { const dx = x2 - x1, dy = y2 - y1, t = Math.max(0, Math.min(1, ((o.x - x1) * dx + (o.y - y1) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x1 + dx * t - o.x, y1 + dy * t - o.y) < o.r + u; });
+      for (let d = 10; d <= (sido ? 40 : 110); d += 6) for (let k = 0; k < 16; k++) {
+        const t = k * Math.PI / 8, X = cx + Math.cos(t) * (r + d * u + w * Math.abs(Math.cos(t))), Y = cy + Math.sin(t) * (r + d * u) + H / 2 - 3 * u, q = [X - w, Y - H + 4 * u, X + w, Y + 3 * u];
+        if (hit(q) || q[0] < box[0] || q[2] > box[0] + box[2] || q[1] < box[1] || q[3] > box[1] + box[3]) continue;
+        const ex = Math.max(q[0], Math.min(q[2], cx)), ey = Math.max(q[1], Math.min(q[3], cy)), D = Math.hypot(ex - cx, ey - cy) || 1;
+        if ((sido || d < 80) && cross(cx, cy, ex, ey)) continue;   // 선이 다른 원을 지나면 어느 원의 이름인지 헷갈린다
+        put.push(q);
+        h += `<line class="dm-ln" x1="${cx + (ex - cx) / D * r}" y1="${cy + (ey - cy) / D * r}" x2="${ex}" y2="${ey}"/>` + L.map(([s, z, b], i) => txt(X, Y - (L.length - 1 - i) * 15 * u, s, z, '', b)).join(''); return;
+      }
+    };
+    const on = rs.filter((x) => x.v[f] || !sido).sort((a, b) => b.v[f] - a.v[f]);   // 전국에서는 0곳인 시·도도 이름을 남긴다
     if (mode) {
       const C = on.map((x) => ({ x: x.x, y: x.y, r: (11 + 15 * Math.sqrt(x.v[f] / mx)) * u, o: x }));
       dmPush(C, u);
       C.forEach((c) => { put.push([c.x - c.r, c.y - c.r * 0.9, c.x + c.r, c.y + c.r * 0.9]); h += `<circle class="dm-b" data-dm-a="${esc(c.o.n)}" cx="${c.x}" cy="${c.y}" r="${c.r}" stroke-width="${1.5 * u}"/>${txt(c.x, c.y + 4.6 * u, dmN(c.o.v[f]), 13, '#fff')}`; });
       C.forEach((c) => {
-        const w = c.o.n.length * 6.6 * u;
+        const w = c.o.n.length * 6.6 * u; let done = false;
         for (const [X, Y] of [[c.x, c.y + c.r + 13 * u], [c.x, c.y - c.r - 4 * u], [c.x + c.r + w + 3 * u, c.y + 5 * u], [c.x - c.r - w - 3 * u, c.y + 5 * u]]) {
-          const q = [X - w, Y - 11 * u, X + w, Y + 3 * u]; if (hit(q)) continue;
-          put.push(q); h += txt(X, Y, c.o.n, 13); break;
+          const q = [X - w, Y - 11 * u, X + w, Y + 3 * u]; if (hit(q) || q[0] < box[0] || q[2] > box[0] + box[2]) continue;
+          put.push(q); h += txt(X, Y, c.o.n, 13); done = true; break;
         }
+        if (!done) far(c.x, c.y, c.r, w, [[c.o.n, 13]], C.filter((o) => o !== c));
       });
       legend = '원이 클수록 업체가 많은 곳';
     } else {
       on.forEach((x) => {
-        const t = dmN(x.v[f]), w = Math.max(x.n.length * 6.8, t.length * 4.4) * u;
-        for (const [dx, dy] of [[0, 0], [0, -12], [0, 12], [0, -24], [0, 24], [-26, 0], [26, 0]]) {
+        const t = dmN(x.v[f]), w = Math.max(x.n.length * 6.8, t.length * 4.4) * u; let done = false;
+        for (const [dx, dy] of [[0, 0], [0, -12], [0, 12], [0, -24], [0, 24], [-26, 0], [26, 0], [-34, -14], [-34, 14], [34, -14], [34, 14], [0, -38], [0, 38], [-52, 0], [52, 0]]) {
           const X = x.x + dx * u, y = x.y + dy * u, q = [X - w, y - 13 * u, X + w, y + 14 * u]; if (hit(q)) continue;
           put.push(q);
           const c = cls(x.v[f]) >= 4 && !dx && !dy && (x.b[2] - x.b[0]) > w * 2.6 && !(!sido && x.n === '인천') ? 'var(--panel)' : '';
-          h += txt(X, y - 2 * u, x.n, 13, c) + txt(X, y + 13 * u, t, 14, c, 700); break;
+          h += txt(X, y - 2 * u, x.n, 13, c) + txt(X, y + 13 * u, t, 14, c, 700); done = true; break;
         }
+        if (!done) far(x.x, x.y, 2 * u, w, [[x.n, 13], [t, 14, 700]]);
       });
       legend = cut.map((c, i) => `<b><i style="background:var(--dm${i + 6 - k5})"></i>${dmN(c)}~</b>`).join('');
     }
   }
-  V.innerHTML = h; dmQ('.dm-lg').innerHTML = legend;
+  V.innerHTML = h; dmQ('.dm-lg').innerHTML = legend; dmZoomUi();
 }
 
 function dmList() {
@@ -200,7 +252,7 @@ function dmList() {
     dmQ('.dm-ls').textContent = spot ? `${sgg} 전체를 보려면 위의 「${sgg}」를 누르세요` : loc < all.length ? `지도에는 위치가 확인된 ${dmN(loc)}곳만 표시됩니다` : '급성장 점수가 높은 순, 다음은 인원순';
     L.innerHTML = rows.map((r) => {
       const on = svKeys.has(svKey(r[DM.N]));
-      return `<li class="dm-f${sel === r ? ' sel' : ''}" data-dm-p="${esc(r[0])}"><div><button type="button" class="dm-nm">${esc(r[DM.N])}</button>${r[DM.SC] >= 20 ? `<span class="dm-tag">급성장 ${r[DM.SC]}점</span>` : ''}${dmPass(r, 2) ? '<span class="dm-tag">신규 허가</span>' : ''}${r[DM.GMP] ? '<span class="dm-tag ok">CGMP</span>' : ''}</div>`
+      return `<li class="dm-f${sel === r ? ' sel' : ''}" data-dm-p="${esc(r[0])}"><div><button type="button" class="dm-nm">${esc(r[DM.N])}</button>${r[DM.SC] >= 20 ? `<span class="dm-tag">급성장 ${r[DM.SC]}점</span>` : ''}${dmSt.live.includes(r) ? '<span class="dm-tag ok">방금 확인한 신규</span>' : dmPass(r, 2) ? '<span class="dm-tag">신규 허가</span>' : ''}${r[DM.GMP] ? '<span class="dm-tag ok">CGMP</span>' : ''}</div>`
         + `<p>${esc(r[DM.ADDR])}<br>${r[DM.CUR] == null ? '국민연금 자료 없음' : `국민연금 ${dmN(r[DM.CUR])}명${r[DM.DIF] ? ` (3개월 ${r[DM.DIF] > 0 ? '+' : ''}${r[DM.DIF]})` : ''}`}</p>`
         + `<div class="dm-act"><button type="button" class="nb-btn sm" data-dm-go="${esc(r[0])}">사전검증</button><button type="button" class="nb-btn sm mk-sv${on ? ' on' : ''}" data-dm-save="${esc(r[0])}">${ic('star')}${on ? '저장됨' : '저장'}</button></div></li>`;
     }).join('') || '<li class="dm-no">조건에 맞는 업체가 없습니다. 위에서 다른 조건을 골라 보세요.</li>';
@@ -215,20 +267,27 @@ function dmList() {
 function dmHead() {
   const { A, B, f, sido, sgg, meta } = dmSt, c = (n) => A.find((x) => x.n === n).v[f], t = A.reduce((a, x) => a + x.v[f], 0);
   dmQ('.dm-h').innerHTML = `${f ? `${DM.F[f]} 업체` : '화장품 제조업체'} ${dmN(t)}곳 중 <span class="dm-nw">${t ? Math.round((c('서울') + c('인천') + c('경기')) / t * 100) : 0}%가</span> 수도권에 있습니다`;
-  dmQ('.dm-s').textContent = `명단 ${meta.at} 기준. 시·군·구로는 ${[...B].sort((a, b) => b.v[f] - a.v[f]).slice(0, 3).map((x) => `${x.s} ${x.n} ${dmN(x.v[f])}곳`).join(', ')} 순입니다`;
+  dmQ('.dm-s').textContent = `명단 ${meta.at} 기준${dmSt.liveAt ? `에 ${mkHm(dmSt.liveAt)} 대조로 찾은 신규 ${dmSt.live.length}곳을 더했습니다` : ''}. 시·군·구로는 ${[...B].sort((a, b) => b.v[f] - a.v[f]).slice(0, 3).map((x) => `${x.s} ${x.n} ${dmN(x.v[f])}곳`).join(', ')} 순입니다`;
   dmQ('.dm-flt').innerHTML = DM.F.map((n, i) => `<button type="button" data-dm-f="${i}" aria-pressed="${f === i}">${n} ${dmN(A.reduce((a, x) => a + x.v[i], 0))}</button>`).join('');
   document.querySelectorAll('#dmap [data-dm-m]').forEach((b) => b.setAttribute('aria-pressed', String(dmSt.mode === Number(b.dataset.dmM))));
   const deep = dmSt.view || dmSt.spot;
-  dmQ('.dm-cr').innerHTML = !sido ? '<b>전국</b>' : `<button type="button" data-dm-up="0">전국</button><i>›</i>${sgg ? `<button type="button" data-dm-up="1">${esc(sido)}</button><i>›</i>${deep ? `<button type="button" data-dm-up="2">${esc(sgg)}</button><i>›</i><b>확대한 곳</b>` : `<b>${esc(sgg)}</b>`}` : `<b>${esc(sido)}</b>`}`;
+  // 뒤로 단추는 늘 같은 자리에 — 한 단계 위의 이름을 적는다. 하위 구역이 하나뿐인 세종은 바로 전국으로
+  const one = sido && dmAreas().length === 1, back = !sido ? '' : deep && sgg ? [2, `${sgg} 전체로`] : sgg && !one ? [1, `${sido} 전체로`] : [0, '전국으로'];
+  dmQ('.dm-cr').innerHTML = !sido ? '<b>전국</b><span class="dm-hint">지역을 누르거나 확대하면 안쪽이 열립니다</span>'
+    : `<button type="button" class="dm-bk" data-dm-up="${back[0]}">${ic('chev-l')}${esc(back[1])}</button><span class="dm-path"><button type="button" data-dm-up="0">전국</button><i>›</i>${sgg && !one ? `<button type="button" data-dm-up="1">${esc(sido)}</button><i>›</i>` : ''}${deep && sgg ? `<button type="button" data-dm-up="2">${esc(sgg)}</button><i>›</i><b>확대한 곳</b>` : `<b>${esc(sgg || sido)}</b>`}</span>`;
   dmQ('.dm-src').textContent = `출처: 식약처 화장품 제조업 허가 명단(${meta.at}) · 국민연금 ${grYm(meta.npsYm)} · 급성장 점수 ${meta.scoreAt}. 업체 수는 허가 주소로 셉니다. 점은 번지까지 위치가 확인된 ${dmN(meta.located)}곳만 찍으며 나머지는 매일 모아 채웁니다. 허가 주소는 실제 생산 공장과 다를 수 있습니다. 경계는 통계청 2018년 자료라 인천의 서해구·검단구, 제물포구·영종구는 합쳐서 셉니다.`;
 }
 const dmAll = () => { dmHead(); dmMap(); dmList(); };
 function dmGo() {
-  const V = dmQ('.dm-v'), a = dmSt.box, b = dmTarget(), t0 = performance.now();
+  const a = dmSt.box;
   dmQ('.dm-tip').hidden = true; dmSt.quiet = 0; cancelAnimationFrame(dmSt.raf);
-  dmSt.box = b; dmAll(); dmQ('.dm-l').scrollTop = 0;
+  dmSt.box = dmTarget(); dmAll(); dmQ('.dm-l').scrollTop = 0; dmEase(a);
+}
+// a에서 지금 자리까지 부드럽게
+function dmEase(a) {
+  const V = dmQ('.dm-v'), b = dmSt.box, t0 = performance.now();
   if (!a || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  dmSt.quiet = Infinity;                              // 움직이는 동안에는 말풍선을 띄우지 않는다
+  cancelAnimationFrame(dmSt.raf); dmSt.quiet = Infinity;                              // 움직이는 동안에는 말풍선을 띄우지 않는다
   const st = (t) => { const k = Math.min(1, Math.max(0, (t - t0) / 320)), e = 1 - (1 - k) ** 3; V.setAttribute('viewBox', a.map((v, i) => v + (b[i] - v) * e).join(' ')); if (k < 1) dmSt.raf = requestAnimationFrame(st); else { dmSt.quiet = performance.now() + 150; dmQ('.dm-tip').hidden = true; } };
   V.setAttribute('viewBox', a.join(' ')); dmSt.raf = requestAnimationFrame(st);
 }
@@ -236,11 +295,11 @@ function dmOpenArea(n) {
   if (!dmSt.sido) dmSt.sido = n; else dmSt.sgg = n;
   // 하위 구역이 하나뿐인 곳(세종)은 바로 업체로
   if (!dmSt.sgg) { const s = dmAreas(); if (s.length === 1) dmSt.sgg = s[0].n; }
-  Object.assign(dmSt, { sel: null, spot: null, view: null, q: '' }); dmQ('.dm-q').value = ''; dmGo();
+  Object.assign(dmSt, { sel: null, spot: null, view: null, free: null, q: '' }); dmQ('.dm-q').value = ''; dmGo();
 }
 function dmUp(k) {
   if (k === 0) { dmSt.sido = null; dmSt.sgg = null; } else if (k === 1) { dmSt.sgg = null; if (dmAreas().length === 1) dmSt.sido = null; }
-  Object.assign(dmSt, { sel: null, spot: null, view: null }); if (k < 2) { dmSt.q = ''; dmQ('.dm-q').value = ''; }
+  Object.assign(dmSt, { sel: null, spot: null, view: null, free: null }); if (k < 2) { dmSt.q = ''; dmQ('.dm-q').value = ''; }
   dmGo();
 }
 function dmPick(id, fromMap) {
@@ -254,18 +313,76 @@ function dmOpenCluster(c) {
   // 같은 건물(지식산업센터 등)이거나 더 확대할 수 없으면 목록에 그 업체들만
   if (Math.max(b[2] - b[0], b[3] - b[1]) < 0.05 || dmSt.box[2] < 2) { dmSt.spot = c.rows; dmHead(); dmMap(); dmList(); dmQ('.dm-l').scrollTop = 0; return; }
   const p = Math.max(0.15, (b[2] - b[0]) * 0.25, (b[3] - b[1]) * 0.25);
-  dmSt.view = [b[0] - p, b[1] - p, b[2] + p, b[3] + p]; dmSt.spot = c.rows; dmGo();
+  dmSt.free = null; dmSt.view = [b[0] - p, b[1] - p, b[2] + p, b[3] + p]; dmSt.spot = c.rows; dmGo();
 }
 
+// ── 확대·축소·이동 ──
+// 지도 안에서 휠·두 손가락·단추로 확대하고 끌어서 옮긴다. 한 지역이 화면을 채울 만큼 확대하면 그 안쪽 단계로,
+// 지역이 화면보다 한참 작아지게 줄이면 바깥 단계로 저절로 넘어간다(전국 ↔ 시·도 ↔ 시·군·구).
+const dmAt = (e) => { const r = dmQ('.dm-v').getBoundingClientRect(), b = dmSt.box; return [b[0] + (e.clientX - r.left) / r.width * b[2], b[1] + (e.clientY - r.top) / r.height * b[3]]; };
+const dmMaxW = () => dmFit([100, 10, 640, 850])[2];
+function dmClamp(b) { const c = (v, a, z) => Math.min(z, Math.max(a, v)); return [c(b[0] + b[2] / 2, 100, 740) - b[2] / 2, c(b[1] + b[3] / 2, 0, 860) - b[3] / 2, b[2], b[3]]; }
+function dmZoom(k, p) {
+  const b = dmSt.box, mx = dmMaxW(), w = Math.min(mx, Math.max(1.2, b[2] * k)); if (Math.abs(w - b[2]) < 1e-6) return false;
+  p = p || [b[0] + b[2] / 2, b[1] + b[3] / 2]; const z = w / b[2];
+  cancelAnimationFrame(dmSt.raf); dmSt.quiet = 0; dmQ('.dm-tip').hidden = true;
+  const { sido, sgg } = dmSt;
+  if (w >= mx * 0.999) { if (sido) { dmUp(0); return true; } dmSt.free = null; dmSt.box = dmTarget(); dmMap(); return true; }
+  dmSt.box = dmSt.free = dmClamp([p[0] - (p[0] - b[0]) * z, p[1] - (p[1] - b[1]) * z, w, b[3] * z]);
+  if (k < 1 && !sgg) {
+    const V = dmQ('.dm-v'), q = V.createSVGPoint(); [q.x, q.y] = p;
+    const hit = [...V.querySelectorAll('path[data-dm-a]')].find((x) => x.isPointInFill(q)), n = hit && hit.dataset.dmA;
+    if (n) { const fit = dmFit(sido ? dmSt.B.find((x) => x.s === sido && x.n === n).b : dmSidoBox(n))[2]; if (w < fit * 1.15) { dmEnter(n); return true; } }
+  } else if (k > 1 && sido && w > dmLevel()[2] * 1.7) {
+    if (sgg) { dmSt.sgg = null; if (dmAreas().length === 1) dmSt.sido = null; } else dmSt.sido = null;
+    Object.assign(dmSt, { sel: null, spot: null, view: null, q: '' }); dmQ('.dm-q').value = ''; dmAll(); return true;
+  }
+  if (!dmSt.zr) dmSt.zr = requestAnimationFrame(() => { dmSt.zr = 0; dmMap(); });
+  return true;
+}
+// 보던 자리를 그대로 둔 채 안쪽 단계로
+function dmEnter(n) {
+  if (!dmSt.sido) dmSt.sido = n; else dmSt.sgg = n;
+  if (!dmSt.sgg) { const s = dmAreas(); if (s.length === 1) dmSt.sgg = s[0].n; }
+  Object.assign(dmSt, { sel: null, spot: null, view: null, q: '' }); dmQ('.dm-q').value = ''; dmAll(); dmQ('.dm-l').scrollTop = 0;
+}
+function dmZoomUi() {
+  const Z = dmQ('.dm-z'); if (!Z || !dmSt.box) return;
+  Z.querySelector('[data-dm-z="out"]').disabled = dmSt.box[2] >= dmMaxW() * 0.999; Z.querySelector('[data-dm-z="in"]').disabled = dmSt.box[2] <= 1.21; Z.querySelector('[data-dm-z="fit"]').disabled = !dmSt.free && !dmSt.view;
+  dmQ('.dm-v').classList.toggle('free', !!(dmSt.free || dmSt.view));
+}
+function dmGestures(V) {
+  V.addEventListener('wheel', (e) => { if (!dmSt.box || !dmSt.meta) return; if (dmZoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * 0.0035), dmAt(e))) e.preventDefault(); }, { passive: false });
+  V.addEventListener('pointerdown', (e) => { if (e.button || !dmSt.box) return; dmSt.pts.set(e.pointerId, [e.clientX, e.clientY]); if (dmSt.pts.size === 1) dmSt.drag = { x: e.clientX, y: e.clientY, b: dmSt.box, on: false }; else if (dmSt.drag) dmSt.drag.on = true; });
+  V.addEventListener('pointermove', (e) => {
+    const P = dmSt.pts, o = P.get(e.pointerId), D = dmSt.drag; if (!o || !D) return;
+    if (P.size === 2) {
+      const [a, b] = [...P.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); P.set(e.pointerId, [e.clientX, e.clientY]);
+      const [c, d] = [...P.values()], d1 = Math.hypot(c[0] - d[0], c[1] - d[1]); if (d0 > 8 && d1 > 8) dmZoom(d0 / d1, dmAt({ clientX: (c[0] + d[0]) / 2, clientY: (c[1] + d[1]) / 2 }));
+      D.x = null; return;
+    }
+    P.set(e.pointerId, [e.clientX, e.clientY]);
+    if (D.x == null) { D.x = e.clientX; D.y = e.clientY; D.b = dmSt.box; }
+    const dx = e.clientX - D.x, dy = e.clientY - D.y;
+    if (!D.on) { if (Math.hypot(dx, dy) < 6 || dmSt.box[2] >= dmMaxW() * 0.999) return; D.on = true; cancelAnimationFrame(dmSt.raf); try { V.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 손가락 */ } V.classList.add('grab'); dmQ('.dm-tip').hidden = true; dmSt.quiet = Infinity; }
+    const u = dmSt.box[2] / V.clientWidth; dmSt.box = dmSt.free = dmClamp([D.b[0] - dx * u, D.b[1] - dy * u, dmSt.box[2], dmSt.box[3]]); V.setAttribute('viewBox', dmSt.box.join(' '));
+  });
+  const end = (e) => {
+    if (!dmSt.pts.delete(e.pointerId) || dmSt.pts.size) return;
+    if (dmSt.drag && dmSt.drag.on) { dmSt.moved = performance.now(); dmSt.quiet = performance.now() + 150; V.classList.remove('grab'); dmZoomUi(); } dmSt.drag = null;
+  };
+  V.addEventListener('pointerup', end); V.addEventListener('pointercancel', end);
+}
 function dmMount() {
   const box = document.getElementById('dmap'); if (!box) return;
   box.innerHTML = '<header class="sh-top"><div><h1 class="dm-h">업체 지도</h1><p class="dm-s">명단을 불러오는 중입니다</p></div></header>'
     + '<div class="dm-bar"><div class="dm-seg dm-flt" role="group" aria-label="조건"></div><div class="dm-seg" role="group" aria-label="표시 방식"><button type="button" data-dm-m="1">숫자 묶음</button><button type="button" data-dm-m="0">색 분포도</button></div></div>'
-    + '<div class="dm-g"><div class="dm-m"><div class="dm-cr"></div><svg class="dm-v" role="group" aria-label="업체 분포 지도"></svg><div class="dm-lg"></div><div class="dm-tip" hidden></div></div>'
+    + `<div class="dm-g"><div class="dm-m"><div class="dm-cr"></div><svg class="dm-v" role="group" aria-label="업체 분포 지도"></svg><div class="dm-lg"></div><div class="dm-z" role="group" aria-label="확대와 축소"><button type="button" data-dm-z="in" aria-label="확대">${ic('plus')}</button><button type="button" data-dm-z="out" aria-label="축소">${ic('minus')}</button><button type="button" data-dm-z="fit" class="dm-zt">맞춤</button></div><div class="dm-tip" hidden></div></div>`
     + '<div class="dm-side"><h2 class="dm-lt"></h2><p class="dm-ls"></p><input class="dm-q" type="search" aria-label="업체명 찾기" placeholder="업체명 찾기" hidden><ol class="dm-l"></ol></div></div><p class="dm-src"></p>';
   const V = dmQ('.dm-v'), tip = dmQ('.dm-tip');
   box.addEventListener('click', (e) => {
     const c = (s) => e.target.closest(s); let x;
+    if (performance.now() - (dmSt.moved || 0) < 300 && c('svg.dm-v')) return;   // 끌고 난 손을 뗀 것은 누른 것이 아니다
     const byId = (id) => dmSt.R.find((r) => r[0] === id);
     if (c('[data-dm-retry]')) dmShow();
     else if ((x = c('[data-dm-go]'))) { const r = byId(x.dataset.dmGo), q = $('#q'), b = $('#bno'); if (q) q.value = r[DM.N]; if (b) b.value = r[DM.BZ]; lookup(r[DM.N], r[DM.BZ]); }
@@ -276,15 +393,21 @@ function dmMount() {
     } else if ((x = c('[data-dm-f]'))) { dmSt.f = Number(x.dataset.dmF); dmSt.sel = null; dmSt.spot = null; dmAll(); }
     else if ((x = c('[data-dm-m]'))) { dmSt.mode = Number(x.dataset.dmM); try { localStorage.setItem('vs_dmap_mode', String(dmSt.mode)); } catch { /* 이번만 */ } dmAll(); }
     else if ((x = c('[data-dm-up]'))) dmUp(Number(x.dataset.dmUp));
+    else if ((x = c('[data-dm-z]'))) {
+      if (x.dataset.dmZ === 'fit') { Object.assign(dmSt, { free: null, view: null, spot: null }); dmGo(); } else { const a = dmSt.box; dmZoom(x.dataset.dmZ === 'in' ? 0.6 : 1 / 0.6); dmEase(a); }
+    } else if ((x = c('[data-dm-s]'))) { dmSt.sido = null; dmSt.sgg = null; dmOpenArea(x.dataset.dmS); }
     else if ((x = c('[data-dm-c]'))) dmOpenCluster(dmSt.C[Number(x.dataset.dmC)]);
     else if ((x = c('[data-dm-p]'))) dmPick(x.dataset.dmP, !!c('svg.dm-v'));
     else if ((x = c('[data-dm-a]'))) dmOpenArea(x.dataset.dmA);
   });
+  dmGestures(V);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden && box.offsetParent && dmSt.sido && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('dialog[open], [role="dialog"]:not([hidden])')) { const b = dmQ('.dm-bk'); if (b) b.click(); } });
   V.addEventListener('keydown', (e) => { const x = e.target.closest('[data-dm-a]'); if (x && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); dmOpenArea(x.dataset.dmA); } });
   dmQ('.dm-q').addEventListener('input', (e) => { dmSt.q = e.target.value; dmList(); });
   box.addEventListener('pointerover', (e) => {
     if (e.pointerType === 'touch' || performance.now() < dmSt.quiet) return;
     box.querySelectorAll('.hot').forEach((n) => n.classList.remove('hot'));
+    const o1 = e.target.closest('[data-dm-s]'); if (o1) { tip.textContent = `${o1.dataset.dmS} 보기`; tip.hidden = false; return; }
     const x = e.target.closest('[data-dm-a], .dm-v [data-dm-p], .dm-v [data-dm-c]'); if (!x) { tip.hidden = true; return; }
     if (x.dataset.dmA) {
       const o = (dmSt.sgg ? dmSt.B.filter((b) => b.s === dmSt.sido) : dmAreas()).find((a) => a.n === x.dataset.dmA);
@@ -299,6 +422,6 @@ function dmMount() {
 }
 // 탭을 처음 열 때 자료를 받는다(경계와 명단을 합쳐 압축 약 300KB)
 function dmShow() {
-  dmLoad().then(() => { if (dmQ('.dm-v').clientWidth) { dmSt.box = dmTarget(); dmAll(); } })
+  dmLoad().then(() => { dmSync(); if (dmQ('.dm-v').clientWidth) { dmSt.box = dmTarget(); dmAll(); } })
     .catch((e) => { dmQ('.dm-s').textContent = '지도 자료를 불러오지 못했습니다'; dmQ('.dm-l').innerHTML = `<li class="dm-no">${esc(/Failed to fetch|NetworkError/i.test(e.message) ? '연결이 끊겼습니다.' : e.message)} <button type="button" class="nb-btn sm" data-dm-retry>다시 시도</button></li>`; });
 }

@@ -30,6 +30,13 @@ jobs:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
           NED_BACKFILL: '1500'
         run: node scripts/build-makers.mjs
+      # 새 명단을 업체 지도에도 바로 반영(시·군·구 집계와 새 업체 위치)
+      - name: Map
+        continue-on-error: true
+        env:
+          SITE: https://vendor-scout-gilt.vercel.app
+          GEO: '1500'
+        run: node scripts/build-map.mjs
       - name: Commit
         run: |
           git config user.name  "github-actions[bot]"
