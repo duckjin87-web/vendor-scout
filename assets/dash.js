@@ -81,13 +81,19 @@ function dashSheet(box, kind) {
 // 자료: data/growth/map-areas.json(경계) · map-firms.json(업체, 매일 — scripts/build-map.mjs)
 const DM = { F: ['전체', '급성장 20점 이상', '최근 1년 허가', 'CGMP 적합'], ID: 0, N: 1, ADDR: 2, AREA: 3, P: 4, SC: 5, GMP: 6, CUR: 7, DIF: 8, BZ: 9, X: 10, Y: 11 };
 const dmSt = { f: 0, mode: 1, sido: null, sgg: null, sel: null, spot: null, view: null, free: null, q: '', box: null, drag: null, pts: new Map(), load: null, A: [], B: [], R: [], meta: null, raf: 0 };
+// 보기 0 업체 수 · 1 최근 3개월 인원 증감 · 2 최근 1년 신규 허가. 1·2는 전국에서도 시·군·구로 칠한다
+const DM_V = ['업체 수', '3개월 인원 증감', '신규 허가'];
+dmSt.vw = 0; try { dmSt.vw = Number(localStorage.getItem('vs_dmap_view')) === 1 ? 1 : Number(localStorage.getItem('vs_dmap_view')) === 2 ? 2 : 0; } catch { /* 업체 수부터 */ }
+const dmVal = (x) => (dmSt.vw === 1 ? x.dv : x.v[2]), dmSg = (n) => `${n > 0 ? '+' : ''}${dmN(n)}`, dmTx = (n) => (dmSt.vw === 1 ? `${dmSg(n)}명` : `${dmN(n)}곳`);
+const dmNm = (x) => (x.n === '세종시' ? '세종시' : `${x.s} ${x.n}`);
+const dmDay = (p) => (p && p.length === 8 ? `${p.slice(0, 4)}-${p.slice(4, 6)}-${p.slice(6)}` : '');
 try { if (localStorage.getItem('vs_dmap_mode') === '0') dmSt.mode = 0; } catch { /* 기본은 숫자 묶음 */ }
 const dmN = (n) => Number(n).toLocaleString('ko-KR');
 const dmD8 = (() => { const d = new Date(Date.now() - 365 * 864e5); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; })();
 const dmPass = (r, f = dmSt.f) => (f === 0 ? true : f === 1 ? r[DM.SC] >= 20 : f === 2 ? r[DM.P] >= dmD8 : !!r[DM.GMP]);
 const dmAreas = () => (dmSt.sido ? dmSt.B.filter((x) => x.s === dmSt.sido) : dmSt.A);
 const dmArea = () => dmSt.B.find((x) => x.s === dmSt.sido && x.n === dmSt.sgg);
-const dmFirms = () => dmArea().rows.filter((r) => dmPass(r));
+const dmFirms = () => { const L = dmArea().rows, v = dmSt.vw; return v === 1 ? L.filter((r) => r[DM.DIF]).sort((a, b) => b[DM.DIF] - a[DM.DIF]) : v === 2 ? L.filter((r) => dmPass(r, 2)).sort((a, b) => b[DM.P].localeCompare(a[DM.P])) : L.filter((r) => dmPass(r)); };
 const dmQ = (s) => document.querySelector(`#dmap ${s}`);
 
 function dmLoad(bust) {
@@ -118,7 +124,7 @@ function dmMerge() {
   dmSt.B.forEach((x) => { x.rows = []; });
   dmSt.R.forEach((x) => dmSt.B[x[DM.AREA]].rows.push(x));
   const cnt = (rs) => DM.F.map((_, f) => rs.filter((x) => dmPass(x, f)).length);
-  dmSt.B.forEach((x) => { x.rows.sort((a, b) => b[DM.SC] - a[DM.SC] || (b[DM.CUR] || 0) - (a[DM.CUR] || 0) || a[DM.N].localeCompare(b[DM.N], 'ko')); x.v = cnt(x.rows); });
+  dmSt.B.forEach((x) => { x.rows.sort((a, b) => b[DM.SC] - a[DM.SC] || (b[DM.CUR] || 0) - (a[DM.CUR] || 0) || a[DM.N].localeCompare(b[DM.N], 'ko')); x.v = cnt(x.rows); x.dv = x.cu = x.up = x.dn = 0; x.rows.forEach((q) => { const d = q[DM.DIF] || 0; if (q[DM.DIF] != null) x.cu += q[DM.CUR] || 0; x.dv += d; if (d > 0) x.up++; else if (d < 0) x.dn++; }); });
   dmSt.A.forEach((a) => { a.v = DM.F.map((_, f) => dmSt.B.filter((x) => x.s === a.n).reduce((t, x) => t + x.v[f], 0)); });
 }
 // 명단이 바뀌었을 때(현시점 대조가 끝남 · 새 집계가 올라옴) 지도를 맞춘다. bust면 파일을 새로 받는다
@@ -177,6 +183,25 @@ function dmPush(C, u, n = 160) {
   }
 }
 
+// 인원 증감 · 신규 허가 — 시·군·구를 색의 진하기로. 늘면 파랑, 줄면 붉은색
+function dmMapV(V, u) {
+  const { sido, box } = dmSt, rs = dmSt.B.filter((x) => !sido || x.s === sido), mx = Math.max(1, ...rs.map((x) => Math.abs(dmVal(x))));
+  let h = sido ? dmSt.A.filter((x) => x.n !== sido).map((x) => `<path class="dm-a dm-bg" data-dm-s="${esc(x.n)}" d="${x.d}"/>`).join('') : '';
+  h += rs.map((x) => { const v = dmVal(x); return `<path class="dm-nil" d="${x.d}"/><path class="dm-a" tabindex="0" role="button" aria-label="${esc(dmNm(x))} ${dmTx(v)}" ${sido ? `data-dm-a="${esc(x.n)}"` : `data-dm-g="${esc(`${x.s}|${x.n}`)}"`} style="fill:${v < 0 ? 'var(--sh-bad)' : '#256df1'};fill-opacity:${v ? (0.14 + 0.8 * Math.sqrt(Math.abs(v) / mx)).toFixed(2) : 0}" d="${x.d}"/>`; }).join('');
+  if (!sido) h += dmSt.A.map((x) => `<path class="dm-sd" d="${x.d}"/>`).join('');
+  const on = rs.filter((x) => dmVal(x)).sort((a, b) => dmVal(b) - dmVal(a)), pick = sido ? on.sort((a, b) => Math.abs(dmVal(b)) - Math.abs(dmVal(a))) : [...on.slice(0, 8), ...(dmSt.vw === 1 ? on.slice(-3).filter((x) => x.dv < 0) : [])], put = [];
+  pick.forEach((x) => {
+    const t = dmSt.vw === 1 ? dmSg(x.dv) : dmN(x.v[2]), L = `${x.n} ${t}`, w = [...L].reduce((a, c) => a + (/[가-힣]/.test(c) ? 6.6 : 4), 0) * u;
+    for (const [dx, dy] of [[0, 4], [0, -10], [0, 18], [0, -24], [0, 32], [-40, 4], [40, 4], [-56, -12], [56, -12], [-56, 18], [56, 18], [0, 46], [0, -38], [-80, 4], [80, 4]]) {
+      const X = x.x + dx * u, Y = x.y + dy * u, q = [X - w, Y - 11 * u, X + w, Y + 3 * u];
+      if (q[0] < box[0] || q[2] > box[0] + box[2] || q[1] < box[1] || q[3] > box[1] + box[3] || put.some((o) => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1])) continue;
+      put.push(q); if (Math.hypot(dx, dy) > 30) h += `<line class="dm-ln" x1="${x.x}" y1="${x.y}" x2="${Math.max(q[0], Math.min(q[2], x.x))}" y2="${dy < 0 ? q[3] : q[1]}"/>`;
+      h += `<text class="dm-t" x="${X}" y="${Y}" font-size="${13 * u}" fill="var(--text)" stroke="var(--panel)" stroke-width="${3 * u}" style="font-weight:600">${esc(L)}</text>`; break;
+    }
+  });
+  V.innerHTML = h; dmQ('.dm-lg').innerHTML = dmSt.vw === 1 ? '<span><i class="up"></i>늘어난 곳</span><span><i class="dn"></i>줄어든 곳</span><span>진할수록 많이</span>' : '진할수록 새 허가가 많은 곳'; dmZoomUi();
+}
+
 function dmMap() {
   const V = dmQ('.dm-v'), { f, mode, sido, sgg, sel, box } = dmSt, u = box[2] / V.clientWidth, rs = dmAreas(), mx = Math.max(1, ...rs.map((x) => x.v[f]));
   // 색 단계는 업체 수 순서로 다섯 — 경기처럼 아주 많은 곳이 있어도 나머지의 차이가 보인다
@@ -184,6 +209,7 @@ function dmMap() {
   const cut = Array.from({ length: k5 }, (_, i) => uniq[Math.floor(i * uniq.length / k5)]), cls = (v) => (v ? cut.filter((c) => v >= c).length + 5 - k5 : 0);
   const txt = (x, y, s, size, c, w = 600) => `<text class="dm-t" x="${x}" y="${y}" font-size="${size * u}" ${c ? `fill="${c}"` : `fill="var(--text)" stroke="var(--panel)" stroke-width="${3 * u}"`} style="font-weight:${w}">${esc(s)}</text>`;
   V.setAttribute('viewBox', box.join(' '));
+  const vw = dmSt.vw; if (vw && !sgg) { dmMapV(V, u); return; }
   let h = sido ? dmSt.A.filter((x) => x.n !== sido).map((x) => `<path class="dm-a dm-bg" data-dm-s="${esc(x.n)}" d="${x.d}"/>`).join('') : '';
   let legend = '';
   if (sgg) {
@@ -192,11 +218,11 @@ function dmMap() {
     C.forEach((c) => { c.r = (c.rows.length > 1 ? 11 + 12 * Math.min(1, Math.sqrt(c.rows.length / 40)) : c.rows[0][DM.SC] >= 20 ? 7 : 5.5) * u; });
     dmPush(C, u, 60);
     C.forEach((c, i) => {
-      const one = c.rows.length === 1 && c.rows[0], on = sel && c.rows.includes(sel), hot = c.rows.some((r) => r[DM.SC] >= 20);
-      h += one ? `<circle class="dm-p${hot ? ' up' : ''}${on ? ' sel' : ''}" data-dm-p="${esc(one[0])}" cx="${c.x}" cy="${c.y}" r="${on ? 9 * u : c.r}" stroke-width="${1.3 * u}"/>`
-        : `<circle class="dm-b${hot ? '' : ' lo'}${on ? ' sel' : ''}" data-dm-c="${i}" cx="${c.x}" cy="${c.y}" r="${c.r}" stroke-width="${1.5 * u}"/>${txt(c.x, c.y + 4.6 * u, c.rows.length, 13, '#fff')}`;
+      const one = c.rows.length === 1 && c.rows[0], on = sel && c.rows.includes(sel), d = vw === 1 ? c.rows.reduce((t, r) => t + r[DM.DIF], 0) : 0, hot = vw === 1 ? d > 0 : vw === 2 || c.rows.some((r) => r[DM.SC] >= 20), dn = d < 0 ? ' dn' : '';
+      h += one ? `<circle class="dm-p${hot ? ' up' : ''}${dn}${on ? ' sel' : ''}" data-dm-p="${esc(one[0])}" cx="${c.x}" cy="${c.y}" r="${on ? 9 * u : c.r}" stroke-width="${1.3 * u}"/>`
+        : `<circle class="dm-b${hot ? '' : ' lo'}${dn}${on ? ' sel' : ''}" data-dm-c="${i}" cx="${c.x}" cy="${c.y}" r="${c.r}" stroke-width="${1.5 * u}"/>${txt(c.x, c.y + 4.6 * u, vw === 1 ? dmSg(d) : c.rows.length, 13, '#fff')}`;
     });
-    legend = '<span><i class="up"></i>급성장 20점 이상 포함</span><span><i></i>그 밖</span>';
+    legend = vw === 1 ? '<span><i class="up"></i>늘어난 업체</span><span><i class="dn"></i>줄어든 업체</span>' : vw === 2 ? '<span><i class="up"></i>최근 1년 새 허가</span>' : '<span><i class="up"></i>급성장 20점 이상 포함</span><span><i></i>그 밖</span>';
   } else {
     h += rs.map((x) => `<path class="dm-a" tabindex="0" role="button" aria-label="${esc(x.n)} ${dmN(x.v[f])}곳" data-dm-a="${esc(x.n)}" style="fill:var(--dm${mode ? 0 : cls(x.v[f])})${mode ? ';stroke:var(--sh-ln)' : ''}" d="${x.d}"/>`).join('');
     const put = [], hit = (q) => put.some((p) => q[0] < p[2] && q[2] > p[0] && q[1] < p[3] && q[3] > p[1]);
@@ -244,18 +270,27 @@ function dmMap() {
 }
 
 function dmList() {
-  const L = dmQ('.dm-l'), { f, sido, sgg, sel, spot } = dmSt, q = dmSt.q.trim().toLowerCase();
+  const L = dmQ('.dm-l'), { f, sido, sgg, sel, spot, vw } = dmSt, q = dmSt.q.trim().toLowerCase();
   dmQ('.dm-q').hidden = !sgg;
   if (sgg) {
     const all = dmFirms(), rows = (spot || all).filter((r) => !q || r[DM.N].toLowerCase().includes(q)), loc = all.filter((r) => r[DM.X] != null).length;
-    dmQ('.dm-lt').textContent = spot ? `고른 묶음 ${dmN(rows.length)}곳` : `${sgg} 업체 ${dmN(rows.length)}곳`;
-    dmQ('.dm-ls').textContent = spot ? `${sgg} 전체를 보려면 위의 「${sgg}」를 누르세요` : loc < all.length ? `지도에는 위치가 확인된 ${dmN(loc)}곳만 표시됩니다` : '급성장 점수가 높은 순, 다음은 인원순';
+    dmQ('.dm-lt').textContent = spot ? `고른 묶음 ${dmN(rows.length)}곳` : `${sgg} ${['업체', '인원이 바뀐 업체', '신규 허가 업체'][vw]} ${dmN(rows.length)}곳`;
+    dmQ('.dm-ls').textContent = spot ? `${sgg} 전체를 보려면 위의 「${sgg}」를 누르세요` : loc < all.length ? `지도에는 위치가 확인된 ${dmN(loc)}곳만 표시됩니다` : ['급성장 점수가 높은 순, 다음은 인원순', '많이 늘어난 순', '최근에 허가받은 순'][vw];
     L.innerHTML = rows.map((r) => {
       const on = svKeys.has(svKey(r[DM.N]));
       return `<li class="dm-f${sel === r ? ' sel' : ''}" data-dm-p="${esc(r[0])}"><div><button type="button" class="dm-nm">${esc(r[DM.N])}</button>${r[DM.SC] >= 20 ? `<span class="dm-tag">급성장 ${r[DM.SC]}점</span>` : ''}${dmSt.live.includes(r) ? '<span class="dm-tag ok">방금 확인한 신규</span>' : dmPass(r, 2) ? '<span class="dm-tag">신규 허가</span>' : ''}${r[DM.GMP] ? '<span class="dm-tag ok">CGMP</span>' : ''}</div>`
-        + `<p>${esc(r[DM.ADDR])}<br>${r[DM.CUR] == null ? '국민연금 자료 없음' : `국민연금 ${dmN(r[DM.CUR])}명${r[DM.DIF] ? ` (3개월 ${r[DM.DIF] > 0 ? '+' : ''}${r[DM.DIF]})` : ''}`}</p>`
+        + `<p>${esc(r[DM.ADDR])}<br>${vw === 2 ? `허가 ${dmDay(r[DM.P])} · ` : ''}${r[DM.CUR] == null ? '국민연금 자료 없음' : `국민연금 ${dmN(r[DM.CUR])}명${r[DM.DIF] ? ` (3개월 ${r[DM.DIF] > 0 ? '+' : ''}${r[DM.DIF]})` : ''}`}</p>`
         + `<div class="dm-act"><button type="button" class="nb-btn sm" data-dm-go="${esc(r[0])}">사전검증</button><button type="button" class="nb-btn sm mk-sv${on ? ' on' : ''}" data-dm-save="${esc(r[0])}">${ic('star')}${on ? '저장됨' : '저장'}</button></div></li>`;
-    }).join('') || '<li class="dm-no">조건에 맞는 업체가 없습니다. 위에서 다른 조건을 골라 보세요.</li>';
+    }).join('') || `<li class="dm-no">${vw === 1 ? '최근 3개월 새 인원이 바뀐 업체가 없습니다.' : vw === 2 ? '최근 1년 새 허가받은 업체가 없습니다.' : '조건에 맞는 업체가 없습니다. 위에서 다른 조건을 골라 보세요.'}</li>`;
+    return;
+  }
+  if (vw) {
+    const L0 = dmSt.B.filter((x) => (!sido || x.s === sido) && dmVal(x)).sort((a, b) => dmVal(b) - dmVal(a)), m = Math.max(1, ...L0.map((x) => Math.abs(dmVal(x)))), t = L0.reduce((a, x) => a + dmVal(x), 0);
+    const row = (x) => { const v = dmVal(x), b = x.cu - x.dv; return `<li><button type="button" class="dm-r" ${sido ? `data-dm-a="${esc(x.n)}"` : `data-dm-g="${esc(`${x.s}|${x.n}`)}"`}><b>${esc(sido ? x.n : dmNm(x))}</b><i${v < 0 ? ' class="dn"' : ''} style="width:${Math.abs(v) / m * 100}%"></i><em>${vw === 1 ? dmSg(v) : dmN(v)}</em><small>${vw === 1 ? (b > 0 ? `${(v / b * 100).toFixed(Math.abs(v / b) < 0.1 ? 1 : 0)}%` : '') : `${Math.round(v / x.v[0] * 100)}%`}</small></button></li>`; };
+    const up = L0.filter((x) => dmVal(x) > 0), dn = L0.filter((x) => dmVal(x) < 0).reverse(), hd = (s) => `<li class="dm-hd">${s}</li>`;
+    dmQ('.dm-lt').textContent = vw === 1 ? `${sido || '전국'} 3개월 인원 ${dmTx(t)}` : `${sido || '전국'} 신규 허가 ${dmTx(t)}`;
+    dmQ('.dm-ls').textContent = vw === 1 ? '오른쪽 %는 3개월 전 인원에 견준 증감률입니다. 누르면 업체가 열립니다' : '오른쪽 %는 그 지역 업체 중 신규 비율입니다. 누르면 업체가 열립니다';
+    L.innerHTML = !L0.length ? '<li class="dm-no">해당하는 지역이 없습니다.</li>' : vw === 1 ? (up.length ? hd(`늘어난 곳 ${up.length}`) + up.map(row).join('') : '') + (dn.length ? hd(`줄어든 곳 ${dn.length}`) + dn.map(row).join('') : '') : up.map(row).join('');
     return;
   }
   const rs = [...dmAreas()].sort((a, b) => b.v[f] - a.v[f]), t = rs.reduce((a, x) => a + x.v[f], 0), m = Math.max(1, rs[0].v[f]);
@@ -268,6 +303,14 @@ function dmHead() {
   const { A, B, f, sido, sgg, meta } = dmSt, c = (n) => A.find((x) => x.n === n).v[f], t = A.reduce((a, x) => a + x.v[f], 0);
   dmQ('.dm-h').innerHTML = `${f ? `${DM.F[f]} 업체` : '화장품 제조업체'} ${dmN(t)}곳 중 <span class="dm-nw">${t ? Math.round((c('서울') + c('인천') + c('경기')) / t * 100) : 0}%가</span> 수도권에 있습니다`;
   dmQ('.dm-s').textContent = `명단 ${meta.at} 기준${dmSt.liveAt ? `에 ${mkHm(dmSt.liveAt)} 대조로 찾은 신규 ${dmSt.live.length}곳을 더했습니다` : ''}. 시·군·구로는 ${[...B].sort((a, b) => b.v[f] - a.v[f]).slice(0, 3).map((x) => `${x.s} ${x.n} ${dmN(x.v[f])}곳`).join(', ')} 순입니다`;
+  const vw = dmSt.vw, bar = (q, o) => { dmQ(q).hidden = !o; };
+  dmQ('.dm-vw').innerHTML = DM_V.map((n, i) => `<button type="button" data-dm-w="${i}" aria-pressed="${vw === i}">${n}</button>`).join(''); bar('.dm-flt', !vw); bar('.dm-md', !vw);
+  if (vw) {
+    const T = [...B].sort((a, b) => dmVal(b) - dmVal(a)), lo = T[T.length - 1], sum = (k) => B.reduce((a, x) => a + k(x), 0), nw = sum((x) => x.v[2]), ga = (x) => { const c = x.n.charCodeAt(x.n.length - 1) - 0xac00; return `${dmNm(x)}${c >= 0 && c < 11172 && c % 28 ? '이' : '가'}`; };
+    dmQ('.dm-h').textContent = vw === 1 ? `최근 3개월 동안 인원은 ${dmNm(T[0])}에서 가장 많이 늘었습니다` : `최근 1년 새 허가는 ${ga(T[0])} ${dmN(T[0].v[2])}곳으로 가장 많습니다`;
+    dmQ('.dm-s').textContent = vw === 1 ? `${dmNm(T[0])} ${dmTx(T[0].dv)}, ${dmNm(T[1])} ${dmTx(T[1].dv)}${lo.dv < 0 ? `이 늘고 ${dmNm(lo)}은 ${dmTx(lo.dv)}입니다`.replace(/(.)은 /, (m0, c) => ((c.charCodeAt(0) - 0xac00) % 28 ? m0 : `${c}는 `)) : '입니다'}. 전국 합계는 ${dmTx(sum((x) => x.dv))}이며, 늘어난 업체 ${dmN(sum((x) => x.up))}곳, 줄어든 업체 ${dmN(sum((x) => x.dn))}곳입니다`
+      : `전국 ${dmN(nw)}곳으로 전체 업체의 ${Math.round(nw / sum((x) => x.v[0]) * 100)}%입니다. 다음은 ${T.slice(1, 4).map((x) => `${dmNm(x)} ${dmN(x.v[2])}곳`).join(', ')} 순입니다`;
+  }
   dmQ('.dm-flt').innerHTML = DM.F.map((n, i) => `<button type="button" data-dm-f="${i}" aria-pressed="${f === i}">${n} ${dmN(A.reduce((a, x) => a + x.v[i], 0))}</button>`).join('');
   document.querySelectorAll('#dmap [data-dm-m]').forEach((b) => b.setAttribute('aria-pressed', String(dmSt.mode === Number(b.dataset.dmM))));
   const deep = dmSt.view || dmSt.spot;
@@ -275,7 +318,7 @@ function dmHead() {
   const one = sido && dmAreas().length === 1, back = !sido ? '' : deep && sgg ? [2, `${sgg} 전체로`] : sgg && !one ? [1, `${sido} 전체로`] : [0, '전국으로'];
   dmQ('.dm-cr').innerHTML = !sido ? '<b>전국</b><span class="dm-hint">지역을 누르거나 확대하면 안쪽이 열립니다</span>'
     : `<button type="button" class="dm-bk" data-dm-up="${back[0]}">${ic('chev-l')}${esc(back[1])}</button><span class="dm-path"><button type="button" data-dm-up="0">전국</button><i>›</i>${sgg && !one ? `<button type="button" data-dm-up="1">${esc(sido)}</button><i>›</i>` : ''}${deep && sgg ? `<button type="button" data-dm-up="2">${esc(sgg)}</button><i>›</i><b>확대한 곳</b>` : `<b>${esc(sgg || sido)}</b>`}</span>`;
-  dmQ('.dm-src').textContent = `출처: 식약처 화장품 제조업 허가 명단(${meta.at}) · 국민연금 ${grYm(meta.npsYm)} · 급성장 점수 ${meta.scoreAt}. 업체 수는 허가 주소로 셉니다. 점은 번지까지 위치가 확인된 ${dmN(meta.located)}곳만 찍으며 나머지는 매일 모아 채웁니다. 허가 주소는 실제 생산 공장과 다를 수 있습니다. 경계는 통계청 2018년 자료라 인천의 서해구·검단구, 제물포구·영종구는 합쳐서 셉니다.`;
+  dmQ('.dm-src').textContent = `출처: 식약처 화장품 제조업 허가 명단(${meta.at}) · 국민연금 ${grYm(meta.npsYm)} · 급성장 점수 ${meta.scoreAt}. 업체 수는 허가 주소로 셉니다. 점은 번지까지 위치가 확인된 ${dmN(meta.located)}곳만 찍으며 나머지는 매일 모아 채웁니다. 허가 주소는 실제 생산 공장과 다를 수 있습니다. 경계는 통계청 2018년 자료라 인천의 서해구·검단구, 제물포구·영종구는 합쳐서 셉니다.${vw === 1 ? ` 인원 증감은 국민연금 가입 인원이 확인된 ${dmN(dmSt.R.filter((r) => r[DM.CUR] != null).length)}곳만 더한 값이며, 화장품 외 사업 인원이 섞인 회사도 있습니다.` : ''}`;
 }
 const dmAll = () => { dmHead(); dmMap(); dmList(); };
 function dmGo() {
@@ -297,6 +340,7 @@ function dmOpenArea(n) {
   if (!dmSt.sgg) { const s = dmAreas(); if (s.length === 1) dmSt.sgg = s[0].n; }
   Object.assign(dmSt, { sel: null, spot: null, view: null, free: null, q: '' }); dmQ('.dm-q').value = ''; dmGo();
 }
+function dmOpenG(k) { [dmSt.sido, dmSt.sgg] = k.split('|'); Object.assign(dmSt, { sel: null, spot: null, view: null, free: null, q: '' }); dmQ('.dm-q').value = ''; dmGo(); }
 function dmUp(k) {
   if (k === 0) { dmSt.sido = null; dmSt.sgg = null; } else if (k === 1) { dmSt.sgg = null; if (dmAreas().length === 1) dmSt.sido = null; }
   Object.assign(dmSt, { sel: null, spot: null, view: null, free: null }); if (k < 2) { dmSt.q = ''; dmQ('.dm-q').value = ''; }
@@ -331,7 +375,7 @@ function dmZoom(k, p) {
   dmSt.box = dmSt.free = dmClamp([p[0] - (p[0] - b[0]) * z, p[1] - (p[1] - b[1]) * z, w, b[3] * z]);
   if (k < 1 && !sgg) {
     const V = dmQ('.dm-v'), q = V.createSVGPoint(); [q.x, q.y] = p;
-    const hit = [...V.querySelectorAll('path[data-dm-a]')].find((x) => x.isPointInFill(q)), n = hit && hit.dataset.dmA;
+    const hit = [...V.querySelectorAll('path[data-dm-a], path[data-dm-g]')].find((x) => x.isPointInFill(q)), n = hit && (hit.dataset.dmA || hit.dataset.dmG.split('|')[0]);
     if (n) { const fit = dmFit(sido ? dmSt.B.find((x) => x.s === sido && x.n === n).b : dmSidoBox(n))[2]; if (w < fit * 1.15) { dmEnter(n); return true; } }
   } else if (k > 1 && sido && w > dmLevel()[2] * 1.7) {
     if (sgg) { dmSt.sgg = null; if (dmAreas().length === 1) dmSt.sido = null; } else dmSt.sido = null;
@@ -376,7 +420,7 @@ function dmGestures(V) {
 function dmMount() {
   const box = document.getElementById('dmap'); if (!box) return;
   box.innerHTML = '<header class="sh-top"><div><h1 class="dm-h">업체 지도</h1><p class="dm-s">명단을 불러오는 중입니다</p></div></header>'
-    + '<div class="dm-bar"><div class="dm-seg dm-flt" role="group" aria-label="조건"></div><div class="dm-seg" role="group" aria-label="표시 방식"><button type="button" data-dm-m="1">숫자 묶음</button><button type="button" data-dm-m="0">색 분포도</button></div></div>'
+    + '<div class="dm-bar"><div class="dm-seg dm-vw" role="group" aria-label="보기"></div><div class="dm-seg dm-flt" role="group" aria-label="조건"></div><div class="dm-seg dm-md" role="group" aria-label="표시 방식"><button type="button" data-dm-m="1">숫자 묶음</button><button type="button" data-dm-m="0">색 분포도</button></div></div>'
     + `<div class="dm-g"><div class="dm-m"><div class="dm-cr"></div><svg class="dm-v" role="group" aria-label="업체 분포 지도"></svg><div class="dm-lg"></div><div class="dm-z" role="group" aria-label="확대와 축소"><button type="button" data-dm-z="in" aria-label="확대">${ic('plus')}</button><button type="button" data-dm-z="out" aria-label="축소">${ic('minus')}</button><button type="button" data-dm-z="fit" class="dm-zt">맞춤</button></div><div class="dm-tip" hidden></div></div>`
     + '<div class="dm-side"><h2 class="dm-lt"></h2><p class="dm-ls"></p><input class="dm-q" type="search" aria-label="업체명 찾기" placeholder="업체명 찾기" hidden><ol class="dm-l"></ol></div></div><p class="dm-src"></p>';
   const V = dmQ('.dm-v'), tip = dmQ('.dm-tip');
@@ -392,6 +436,8 @@ function dmMount() {
         .then(() => { const y = dmQ('.dm-l').scrollTop; dmList(); dmQ('.dm-l').scrollTop = y; }).catch((er) => svToast(`저장하지 못했습니다 — ${er.message}`));
     } else if ((x = c('[data-dm-f]'))) { dmSt.f = Number(x.dataset.dmF); dmSt.sel = null; dmSt.spot = null; dmAll(); }
     else if ((x = c('[data-dm-m]'))) { dmSt.mode = Number(x.dataset.dmM); try { localStorage.setItem('vs_dmap_mode', String(dmSt.mode)); } catch { /* 이번만 */ } dmAll(); }
+    else if ((x = c('[data-dm-w]'))) { dmSt.vw = Number(x.dataset.dmW); try { localStorage.setItem('vs_dmap_view', String(dmSt.vw)); } catch { /* 이번만 */ } Object.assign(dmSt, { sel: null, spot: null }); dmAll(); dmQ('.dm-l').scrollTop = 0; const n = dmQ(`[data-dm-w="${dmSt.vw}"]`); if (n) n.focus({ preventScroll: true }); }
+    else if ((x = c('[data-dm-g]'))) dmOpenG(x.dataset.dmG);
     else if ((x = c('[data-dm-up]'))) dmUp(Number(x.dataset.dmUp));
     else if ((x = c('[data-dm-z]'))) {
       if (x.dataset.dmZ === 'fit') { Object.assign(dmSt, { free: null, view: null, spot: null }); dmGo(); } else { const a = dmSt.box; dmZoom(x.dataset.dmZ === 'in' ? 0.6 : 1 / 0.6); dmEase(a); }
@@ -402,17 +448,20 @@ function dmMount() {
   });
   dmGestures(V);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden && box.offsetParent && dmSt.sido && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('dialog[open], [role="dialog"]:not([hidden])')) { const b = dmQ('.dm-bk'); if (b) b.click(); } });
-  V.addEventListener('keydown', (e) => { const x = e.target.closest('[data-dm-a]'); if (x && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); dmOpenArea(x.dataset.dmA); } });
+  V.addEventListener('keydown', (e) => { const x = e.target.closest('[data-dm-a], [data-dm-g]'); if (x && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (x.dataset.dmG) dmOpenG(x.dataset.dmG); else dmOpenArea(x.dataset.dmA); } });
   dmQ('.dm-q').addEventListener('input', (e) => { dmSt.q = e.target.value; dmList(); });
   box.addEventListener('pointerover', (e) => {
     if (e.pointerType === 'touch' || performance.now() < dmSt.quiet) return;
     box.querySelectorAll('.hot').forEach((n) => n.classList.remove('hot'));
     const o1 = e.target.closest('[data-dm-s]'); if (o1) { tip.textContent = `${o1.dataset.dmS} 보기`; tip.hidden = false; return; }
-    const x = e.target.closest('[data-dm-a], .dm-v [data-dm-p], .dm-v [data-dm-c]'); if (!x) { tip.hidden = true; return; }
-    if (x.dataset.dmA) {
+    const x = e.target.closest('[data-dm-a], [data-dm-g], .dm-v [data-dm-p], .dm-v [data-dm-c]'); if (!x) { tip.hidden = true; return; }
+    if (x.dataset.dmG) {
+      const g = x.dataset.dmG, o = dmSt.B.find((a) => `${a.s}|${a.n}` === g); box.querySelectorAll('[data-dm-g]').forEach((n) => { if (n.dataset.dmG === g) n.classList.add('hot'); });
+      tip.textContent = `${dmNm(o)} ${dmTx(dmVal(o))}`;
+    } else if (x.dataset.dmA) {
       const o = (dmSt.sgg ? dmSt.B.filter((b) => b.s === dmSt.sido) : dmAreas()).find((a) => a.n === x.dataset.dmA);
       box.querySelectorAll('[data-dm-a]').forEach((n) => { if (n.dataset.dmA === o.n) n.classList.add('hot'); });
-      tip.textContent = `${o.n} ${dmN(o.v[dmSt.f])}곳`;
+      tip.textContent = `${o.n} ${dmSt.vw ? dmTx(dmVal(o)) : `${dmN(o.v[dmSt.f])}곳`}`;
     } else if (x.dataset.dmC) { const c = dmSt.C[Number(x.dataset.dmC)]; tip.textContent = `${c.rows[0][DM.N]} 등 ${c.rows.length}곳`; } else { const r = dmSt.R.find((y) => y[0] === x.dataset.dmP); tip.textContent = r[DM.N]; }
     tip.hidden = !e.target.closest('svg.dm-v');
   });

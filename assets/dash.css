@@ -33,6 +33,9 @@
 .dm-p { fill: var(--dm-lo); stroke: var(--panel); cursor: pointer; } .dm-p.up { fill: #256df1; } .dm-p.sel { fill: var(--text); }
 .dm-lg { position: absolute; left: 12px; bottom: 10px; display: flex; font-size: 13px; color: var(--sh-sub); background: var(--panel); padding: 4px 6px; }
 .dm-lg b { font-weight: 400; width: 44px; } .dm-lg b i { display: block; height: 10px; margin-bottom: 2px; } .dm-lg span { display: inline-flex; align-items: center; gap: 5px; margin-right: 12px; } .dm-lg span i { width: 11px; height: 11px; border-radius: 50%; background: var(--dm-lo); } .dm-lg span i.up { background: #256df1; }
+.dm-seg[hidden] { display: none; } .dm-nil { fill: var(--dm0); } .dm-sd { fill: none; stroke: var(--sh-inp); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.dm-b.dn, .dm-p.dn { fill: #b93426; } .dm-b.dn:hover { fill: #8f2519; } .dm-lg span i.dn, .dm-r i.dn { background: var(--sh-bad); }
+.dm-hd { padding: 10px 4px 6px; font-weight: 600; color: var(--sh-sub); font-size: 13px; border-bottom: 1px solid var(--sh-ln); }
 .dm-tip { position: absolute; pointer-events: none; background: var(--text); color: var(--panel); padding: 5px 9px; border-radius: 4px; transform: translate(-50%, calc(-100% - 12px)); white-space: nowrap; z-index: 2; }
 .dm-side { display: flex; flex-direction: column; height: 688px; padding: 12px 16px 0; }
 .dmap .dm-lt { font-size: 16px; font-weight: 700; color: var(--sh-brd); margin: 0; } .dmap .dm-ls { margin: 2px 0 10px; color: var(--sh-sub); font-size: 13px; }
