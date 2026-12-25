@@ -1224,7 +1224,7 @@ function assembleLiveReport(name, corp, res) {
     addrs: [corp?.addr, fctAddr, npsAddr, mkAddr, ...nedSites.map((x) => x && x.addr),
       ...((R.hiring && R.hiring.ok && R.hiring.data && R.hiring.data.workAddrs) || [])],
     rep: corp?.rep || null, bzno: bznoVal, hosts: [fctHmpadr].filter(Boolean),
-    tels: ((R.hiring && R.hiring.ok && R.hiring.data && R.hiring.data.contacts && R.hiring.data.contacts.tels) || []).map((t) => t.v),
+    tels: ownHireContacts(R.hiring && R.hiring.ok && R.hiring.data && R.hiring.data.contacts, name, [fctHmpadr, ...((R.hiring && R.hiring.ok && R.hiring.data && R.hiring.data.hpHints) || [])]).tels.map((t) => t.v),
   });
   const parsePubDate = (v) => { const d = new Date(v); return isNaN(d) ? null : d.toISOString().slice(0, 10); };
   const relText = (n) => `${n.title || ''} ${n.description || ''} ${n.originallink || ''} ${n.link || ''}`;

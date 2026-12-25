@@ -46,25 +46,33 @@ jobs:
             await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
             await page.reload(); await page.waitForTimeout(2500);
             n(`[${dev}] build ` + await page.evaluate(() => BUILD) + ' proxy=' + await page.evaluate(() => (typeof getProxy === 'function' ? getProxy() : '?')));
-            // 첫 화면 세 탭 — 새 배치(?dash=new)와 지도
-            await page.goto(process.env.SITE.replace(/\/$/, '') + '/?dash=new'); await page.waitForTimeout(2500);
-            for (const t of ['growth', 'makers', 'dmap']) {
-              await page.click(`[data-dash-tab="${t}"]`).catch((e) => n(`[${dev}] tab ${t} ` + e.message.slice(0, 120))); await page.waitForTimeout(2500);
-              n(`[${dev}] tab ${t} ` + await page.evaluate((i) => { const e = document.getElementById(i); return JSON.stringify({ rows: e.querySelectorAll('.sh-row, .sh-full').length, bubbles: e.querySelectorAll('.dm-b').length, wide: document.documentElement.scrollWidth - innerWidth, text: e.innerText.replace(/\s+/g, ' ').slice(0, 160) }); }, t));
-            }
-            await page.goto(process.env.SITE.replace(/\/$/, '') + '/'); await page.waitForTimeout(2000);
+            // 첫 화면 세 탭 — 업체 조회와 동시에 다른 창에서
+            const tabs = (async () => {
+              const p2 = await ctx.newPage(); p2.on('pageerror', (e) => n(`[${dev}] tabs pageerror ` + e.message));
+              await p2.goto(process.env.SITE.replace(/\/$/, '') + '/'); await p2.waitForSelector('.sc-tbl', { timeout: 20000 });
+              for (const t of ['growth', 'makers', 'dmap']) {
+                await p2.click(`[data-dash-tab="${t}"]`); await p2.waitForTimeout(1500);
+                n(`[${dev}] tab ${t} ` + await p2.evaluate((i) => { const e = document.getElementById(i); return JSON.stringify({ sheet: e.classList.contains('ds'), rows: e.querySelectorAll('.sh-row, .sh-full').length, bubbles: e.querySelectorAll('.dm-b').length, wide: document.documentElement.scrollWidth - innerWidth, text: e.innerText.replace(/\s+/g, ' ').slice(0, 100) }); }, t));
+              }
+              await p2.close();
+            })().catch((e) => n(`[${dev}] tabs 실패 ` + e.message.slice(0, 200)));
             await page.fill('#q', process.env.NAME);
             await page.click('#searchForm button[type=submit]');
             const state = () => page.evaluate(() => {
               const vis = (s) => { const e = document.querySelector(s); return !!(e && e.offsetParent !== null); };
               return JSON.stringify({ cands: document.querySelectorAll('.cand').length, loading: vis('.cand-load') || vis('.ld-spin') || vis('#loading'),
-                report: !!(typeof currentReport !== 'undefined' && currentReport), title: (document.querySelector('.vd-title h2, .sh-top h1') || {}).textContent || '',
+                report: !!(typeof currentReport !== 'undefined' && currentReport), contact: [...document.querySelectorAll('[data-vd-contact]')].map((e) => e.innerText).join('|').slice(0, 160),
                 err: [...document.querySelectorAll('.err, .error, .warnbox, .gr-empty, .notice')].map((e) => e.textContent.trim().slice(0, 120)).filter(Boolean).slice(0, 3),
                 main: (document.querySelector('#result, #report, main') || document.body).innerText.replace(/\s+/g, ' ').slice(0, 300) });
             });
-            for (const t of [2, 6, 15, 30, 50]) { await page.waitForTimeout(t === 2 ? 2000 : (t - [2, 6, 15, 30, 50][[2, 6, 15, 30, 50].indexOf(t) - 1]) * 1000); n(`[${dev}] ${t}s ` + await state()); }
+            // 후보나 리포트가 나오는 대로 다음으로 넘어간다
+            const until = (fn, ms) => page.waitForFunction(fn, null, { timeout: ms }).catch(() => n(`[${dev}] ${ms / 1000}초 안에 끝나지 않음`));
+            const has = () => !!(typeof currentReport !== 'undefined' && currentReport);
+            await until(() => document.querySelector('.cand:not([aria-disabled])') || (typeof currentReport !== 'undefined' && currentReport), 50000); n(`[${dev}] 조회 ` + await state());
             const c = await page.$('.cand:not([aria-disabled])');
-            if (c) { await c.click(); for (const t of [10, 30, 50]) { await page.waitForTimeout(t === 10 ? 10000 : 20000); n(`[${dev}] after-cand ${t}s ` + await state()); } }
+            if (c) { await c.click(); await until(has, 60000); }
+            await until(() => typeof currentReport !== 'undefined' && currentReport && currentReport._homepage !== undefined, 40000); await page.waitForTimeout(1500);
+            n(`[${dev}] 리포트 ` + await state()); await tabs;
             await b.close();
           }
           JS

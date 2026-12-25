@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 290;
+const BUILD = 291;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -1471,6 +1471,22 @@ function extContacts(text, html) {
   const mails = [...(mailLink ? [decodeURIComponent(mailLink[1])] : []), ...(T.match(CONTACT_MAIL_RE) || [])]
     .map((e) => e.replace(/[.,;:]+$/, '').toLowerCase()).filter((e) => !CONTACT_MAIL_JUNK.test(e));
   return { tel, email: mails[0] || null };
+}
+
+// ── 채용사이트 연락처 중 이 업체 것만 ──
+// 공고는 채용 대행사·파견업체가 대신 올리기도 해서 그쪽 담당자의 메일·휴대폰이 적혀 있다(한국콜마 공고의
+// 다른 회사 도메인 메일). 회사 도메인 메일은 홈페이지와 같은 이름이거나 상호를 딴 주소일 때만 받는다.
+// 네이버·지메일 같은 개인 메일은 소규모 업체가 실제로 쓰므로 남긴다.
+// 다른 회사 메일이 있던 페이지의 전화번호, 그리고 그런 공고가 하나라도 있는 업체의 휴대폰 번호도 함께 뺀다.
+const FREE_MAIL_RE = /^(gmail|naver|daum|hanmail|kakao|nate|hotmail|outlook|live|yahoo|icloud|korea|paran|empas|dreamwiz|lycos|chol|hanafos)\.(com|net|co\.kr)$/;
+const hostLabel = (h) => { const p = String(h || '').toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#:].*$/, '').split('.').filter(Boolean); if (p.length < 2) return ''; const n = p.length > 2 && /^(co|or|ne|go|re|pe|ac)$/.test(p[p.length - 2]) ? 3 : 2; return p[p.length - n] || ''; };
+function ownHireContacts(contacts, name, hosts) {
+  const tels = (contacts && contacts.tels) || [], emails = (contacts && contacts.emails) || [];
+  const mine = new Set((hosts || []).map(hostLabel).filter(Boolean));
+  const own = (v) => { const d = String(v || '').split('@')[1] || ''; return FREE_MAIL_RE.test(d) || mine.has(hostLabel(d)) || domainAffinity(name, `${hostLabel(d)}.com`); };
+  const out = emails.filter((x) => !own(x.v)), bad = new Set(out.map((x) => x.link));
+  const ok = new Set(emails.filter((x) => own(x.v)).map((x) => x.link));
+  return { emails: emails.filter((x) => own(x.v)), tels: tels.filter((x) => !bad.has(x.link) && !(out.length && /^01/.test(x.v) && !ok.has(x.link))) };
 }
 
 // ── 업체 소재 시·군 ──
@@ -7249,10 +7265,11 @@ function renderVerdict(report) {
   return box;
 }
 
-// 업체명 옆 대표번호·대표메일 — 홈페이지 > 채용사이트 > 공장등록 순. 여러 곳에서 같은 값이 나오면 그만큼 믿을 만하다.
+// 업체명 옆 대표번호·대표메일 — 홈페이지 > 채용사이트(이 업체 것만) > 공장등록 순. 여러 곳에서 같은 값이 나오면 그만큼 믿을 만하다.
 function contactOf(report) {
   const hp = report._homepage && report._homepage.proposed ? report._homepage.proposed : null;
-  const hc = report.hiring && report.hiring.contacts ? report.hiring.contacts : { tels: [], emails: [] };
+  const hr = report.hiring || {};
+  const hc = ownHireContacts(hr.contacts, report.meta && report.meta.vendor_name, [hp && (hp.host || hp.url), report.meta && report.meta.factory_homepage, ...(hr.hpHints || [])]);
   const fct = ((report.capacity || []).find((x) => x.key === '공장 연락처' && x.value) || {});
   const pick = (hpV, list, extra) => {
     const all = [];
@@ -9058,7 +9075,7 @@ function render(report, opts = {}) {
       if (!report._hpP) {
         Object.defineProperty(report, '_hpP', { configurable: true, value: findHomepage(report.meta.vendor_name,
           { rep: getV('대표자'), addr: getV('본점주소'), bzno: getV('사업자등록번호'), factoryHomepage: report.meta.factory_homepage,
-            addrs: reportAddrs(report), tels: ((report.hiring && report.hiring.contacts && report.hiring.contacts.tels) || []).map((t) => t.v) },
+            addrs: reportAddrs(report), tels: ownHireContacts(report.hiring && report.hiring.contacts, report.meta.vendor_name, [report.meta.factory_homepage, ...hints]).tels.map((t) => t.v) },
           hints) });
       }
       report._hpP

@@ -1,7 +1,7 @@
 // ═══ 첫 화면 — 업체 지도 탭 · 사전검증과 같은 배치 ═══
 // growth.js가 그린 두 탭(급성장 신호 · 제조업 등록 현황)을 사전검증 리포트와 같은 머리띠와 「구분 | 내용」 줄로 다시 놓는다.
-// 값과 버튼은 growth.js가 만든 것을 그대로 옮기기만 한다. ?dash=new 로 열었을 때만 켜진다(DASH_NEW_DEFAULT를 true로 바꾸면 모두에게).
-const DASH_NEW_DEFAULT = false;
+// 값과 버튼은 growth.js가 만든 것을 그대로 옮기기만 한다. 예전 모양은 ?dash=old(이번만) 또는 ?layout=old 로 볼 수 있다.
+const DASH_NEW_DEFAULT = true;
 const dashNew = (() => {
   let q = null;
   try { q = new URLSearchParams(location.search).get('dash'); } catch { /* 기본값 */ }
