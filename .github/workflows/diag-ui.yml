@@ -46,6 +46,13 @@ jobs:
             await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s.replace(/\/$/, '') + '/api/proxy'); }, process.env.SITE);
             await page.reload(); await page.waitForTimeout(2500);
             n(`[${dev}] build ` + await page.evaluate(() => BUILD) + ' proxy=' + await page.evaluate(() => (typeof getProxy === 'function' ? getProxy() : '?')));
+            // 첫 화면 세 탭 — 새 배치(?dash=new)와 지도
+            await page.goto(process.env.SITE.replace(/\/$/, '') + '/?dash=new'); await page.waitForTimeout(2500);
+            for (const t of ['growth', 'makers', 'dmap']) {
+              await page.click(`[data-dash-tab="${t}"]`).catch((e) => n(`[${dev}] tab ${t} ` + e.message.slice(0, 120))); await page.waitForTimeout(2500);
+              n(`[${dev}] tab ${t} ` + await page.evaluate((i) => { const e = document.getElementById(i); return JSON.stringify({ rows: e.querySelectorAll('.sh-row, .sh-full').length, bubbles: e.querySelectorAll('.dm-b').length, wide: document.documentElement.scrollWidth - innerWidth, text: e.innerText.replace(/\s+/g, ' ').slice(0, 160) }); }, t));
+            }
+            await page.goto(process.env.SITE.replace(/\/$/, '') + '/'); await page.waitForTimeout(2000);
             await page.fill('#q', process.env.NAME);
             await page.click('#searchForm button[type=submit]');
             const state = () => page.evaluate(() => {
