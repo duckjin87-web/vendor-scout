@@ -1,0 +1,62 @@
+name: Diagnose homepage analysis (end to end)
+
+# 배포된 사이트에서 업체를 조회해 홈페이지 추적 → 연락처 → 심층분석 → 이미지 글자 읽기까지 실제로 돌리고 결과를 적는다. 커밋 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      site: { description: '사이트 주소', required: true, type: string, default: 'https://vendor-scout-gilt.vercel.app' }
+      names: { description: '업체명 JSON 배열 — "상호" 또는 "상호|후보에 들어갈 글자"', required: true, type: string, default: '["코스크리에타","필코코스팜","비앤씨|백석"]' }
+
+permissions:
+  contents: read
+
+jobs:
+  hp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.names) }}
+    steps:
+      - name: Check
+        env:
+          SITE: ${{ inputs.site }}
+          NAME: ${{ matrix.name }}
+        run: |
+          npm i -s playwright@1.56.1 2>&1 | tail -2
+          (sudo apt-get install -y -qq fonts-noto-cjk >/dev/null 2>&1 &) ; npx -y playwright@1.56.1 install --with-deps chromium 2>&1 | tail -1
+          mkdir -p out
+          cat > d.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const n = (t) => { const s = String(t).replace(/\r?\n/g, ' ⏎ '); for (let i = 0; i < Math.min(s.length, 14000); i += 3500) console.log('HP| ' + s.slice(i, i + 3500)); };
+          const site = process.env.SITE.replace(/\/$/, ''), [name, pick] = process.env.NAME.split('|');
+          const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 1280, height: 900 } });
+          page.on('pageerror', (e) => n('pageerror ' + e.message));
+          page.on('response', (r) => { if (r.status() >= 400) n(`http ${r.status()} ${decodeURIComponent(r.url()).replace(site, '').slice(0, 170)}`); });
+          await page.goto(site + '/'); await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s + '/api/proxy'); }, site);
+          await page.reload(); await page.waitForTimeout(1500); n('build ' + await page.evaluate(() => BUILD));
+          const until = async (what, fn, ms) => { const t = Date.now(); const ok = await page.waitForFunction(fn, null, { timeout: ms }).then(() => 1).catch(() => 0); n(`${what} ${ok ? '' : '못 끝남 '}${Math.round((Date.now() - t) / 1000)}s`); return ok; };
+          await page.fill('#q', name); await page.click('#searchForm button[type=submit]');
+          await until('조회', () => document.querySelector('.cand:not([aria-disabled])') || (typeof currentReport !== 'undefined' && currentReport), 60000);
+          const cs = await page.$$('.cand:not([aria-disabled])'); let hit = cs[0];
+          for (const c of cs) { const t = await c.innerText(); n('후보 ' + t.slice(0, 200)); if (pick && t.includes(pick)) hit = c; }
+          if (hit) { await hit.click(); await until('리포트', () => typeof currentReport !== 'undefined' && currentReport, 70000); }
+          await until('홈페이지', () => currentReport && currentReport._homepage !== undefined, 60000);
+          n('기본 ' + await page.evaluate(() => JSON.stringify({ name: currentReport.meta.vendor_name, basic: currentReport.basic.map((x) => `${x.key}=${x.value}`).slice(0, 14), hire: currentReport.hiring && currentReport.hiring.contacts, hints: currentReport.hiring && currentReport.hiring.hpHints })));
+          n('홈페이지 ' + await page.evaluate(() => { const h = currentReport._homepage; return JSON.stringify(h && { reason: h.reason, err: h.err, skipped: h.skipped, p: h.proposed && { url: h.proposed.url, m: h.proposed.matches, s: h.proposed.score, chars: h.proposed.chars, c: h.proposed.contact, ex: h.proposed.extract }, c: (h.candidates || []).map((c) => `${c.host}:${c.score}:${c.via}:${c.chars}:${c.matches.join('/')}`) }); }));
+          await until('심층분석', () => currentReport._siteDeep && !currentReport._siteDeep.loading, 60000);
+          const deep = () => page.evaluate(() => { const s = currentReport._siteDeep; if (!s) return '없음'; const d = s.data || {}; return JSON.stringify({ base: s.base, err: s.err, harvest: s.harvest, pages: s.pages, ocrCands: (s.ocrCands || []).map((c) => c.url.slice(-70)), ocr: s.ocr && { tried: s.ocr.tried, read: s.ocr.read, found: s.ocr.found, imgs: s.ocr.imgs.map((x) => `${x.file}(${x.conf}) ${x.text.slice(0, 160)}`) }, data: { ...d, termSrc: undefined, termPages: undefined } }); });
+          n('심층 ' + await deep());
+          const run = await page.$('.sd-ocr-run');
+          if (run) { await run.evaluate((e) => e.click()); await until('OCR', () => { const s = currentReport._siteDeep; return s && (s.ocr || s.ocrErr) && !s.ocrBusy; }, 150000); n('OCR 후 ' + await deep()); }
+          n('연락처칸 ' + await page.evaluate(() => [...document.querySelectorAll('[data-vd-contact]')].map((e) => e.innerText).join('|')));
+          await page.evaluate(() => { const b = document.querySelector('[data-sh-more="hp"][data-sh-flip="1"]'); if (b) b.click(); }); await page.waitForTimeout(600);
+          const row = await page.evaluateHandle(() => { const l = document.querySelector('[data-sh-live="hp"]'); return l && l.closest('.sh-row, .sh-full'); });
+          const el = row.asElement(); if (el) { n('화면 ' + await el.innerText()); await el.screenshot({ path: 'out/hp.jpg', type: 'jpeg', quality: 60 }); }
+          await b.close();
+          JS
+          node d.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'hp-${{ strategy.job-index }}', path: out, if-no-files-found: ignore }
