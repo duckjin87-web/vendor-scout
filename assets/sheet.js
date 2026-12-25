@@ -124,7 +124,7 @@ function shField(f) {
   if (f.key === '사업자등록 진위확인') v = v.replace(/\s*\(.*\)$/, '');
   if (/주소|소재지/.test(f.key)) v = shAddr(v);
   if (f.key === '대기 배출시설 신고') v = v.replace(/ · /g, ', ').replace('일×', '일 ');
-  if (f.key === '자체 제조 근거' && / — /.test(v)) { const [a, b] = v.split(' — '); h = `${/확인/.test(a) ? shSt('확인') : esc(a)} ${shMu(esc(b.replace(/ · /g, ', ')))}`; }
+  if (f.key === '자체 제조 근거' && / — /.test(v)) { const [a, b] = v.split(' — '); h = `${/확인/.test(a) ? shSt('확인') : /위주/.test(a) ? shSt(a, 'wv') : esc(a)} ${shMu(esc(b.replace(/ · /g, ', ')))}`; }
   if (f.key === '기능성 보고품목 수') { const r = (String(f.note || '').match(/최근 5년 (\d+)건/) || [])[1]; h = `<b>${esc(v)}품목</b>${r ? ` ${shMu(`5년 ${r}품목`)}` : ''}`; }
   if (f.key === 'CGMP 적합업소') h = `${shSt('적합')} ${shMu(esc(v.replace(/^적합(업소)?\s*·?\s*/, '').replace(/^\((.*?)\)/, '$1').replace(/ · /g, ', ')))}`;
   const g = isWebSource(f) ? '웹' : f.grade === 'C' ? '추정' : f.grade === 'B' && /공장 연락처|연금기준/.test(f.key) ? '간접' : f.grade === 'D' ? '미확인' : '';
@@ -228,7 +228,11 @@ const SH_ROWS = {
     const nm = names.length ? shMore('prods', names, 0, (a) => (a.length ? `<p class="sh-mu">${esc(a.join(', '))}</p>` : ''), `품목명 ${names.length}개 보기`) : '';
     if (!rows.length && !pl && !ct) return null;
     const gap = rows.filter((r) => r.gap).length;
-    return { s: gap ? shMu(`빈칸 ${gap}개`) : shSt('확인'), h: shKv(rows) + shG2(pl, ct) + shBox(yr, nm) };
+    // 제조 여부 근거 — 자격과 가동 흔적을 나눠 한 표로
+    const ME = typeof mfgEvidence === 'function' ? mfgEvidence(R) : null, LB = { run: ['가동 흔적', ''], sup: ['뒷받침', ''], lic: ['자격', ''], no: ['확인 필요', 'wv'] };
+    if (ME) { const r = rows.find((x) => x.k === '자체 제조'); if (r) { r.v = `${shSt(ME.label, ME.cls)} ${shMu(`가동 흔적 ${ME.run}건, 뒷받침 ${ME.sup}건`)}`; r.hl = !!ME.cls; r.gap = false; } }
+    const me = ME ? shH3('제조 여부 근거', `${ME.label}, 가동 흔적 ${ME.run}건과 뒷받침 ${ME.sup}건`) + shTb([['근거'], ['구분'], ['확인한 내용', 'w'], ['읽는 법', 'w']], ['run', 'no', 'sup', 'lic'].flatMap((k) => ME.list.filter((x) => x.st === k)).map((x) => ({ c: x.st === 'no' ? 'sh-hl' : '', r: [esc(x.k), x.st === 'run' ? shSt(LB.run[0]) : x.st === 'no' ? shSt(LB.no[0], 'wv') : shMu(LB[x.st][0]), esc(x.v), shMu(esc(x.why))] }))) + (ME.na.length ? `<p class="sh-mu">자료가 없어 판단에서 뺀 것: ${esc(ME.na.map((x) => `${x.k}(${x.v})`).join(', '))}</p>` + ME.na.map((x) => shNtp(`${x.k}: ${x.why}`)).join('') : '') : '';
+    return { s: gap ? shMu(`빈칸 ${gap}개`) : shSt('확인'), h: shKv(rows) + shBox(me) + shG2(pl, ct) + shBox(yr, nm) };
   },
 
   fin(R, C) {

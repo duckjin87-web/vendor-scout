@@ -4898,9 +4898,12 @@ async function liveSiteStage(res, corp, name) {
       ...((site && site.cands) || []).map((c) => c.addr), (res.nedrug && res.nedrug.data && res.nedrug.data.addrLine) || '']).catch(() => {});
   }
   // 폐수배출사업장 — 선정된 공장 주소와 제조소·공장등록 주소로 대조(정적 색인이라 빠르다)
-  if (WATER_ON) try {
-    res.water = { ok: true, data: await waterLookup(bnm, [site && site.addr, fAddr, ...mAddrs, ...nedAddrs, ...((site && site.cands) || []).map((c) => c.addr)]) };
-  } catch (e) { res.water = { ok: false, err: e && e.message ? e.message : String(e) }; }
+  //   화면의 폐수 칸은 꺼 두었지만(WATER_ON), 「제조 여부 근거」에는 등재된 경우에 한해 쓴다
+  try {
+    const wd = await waterLookup(bnm, [site && site.addr, fAddr, ...mAddrs, ...nedAddrs, ...((site && site.cands) || []).map((c) => c.addr)]);
+    res.waterEv = { ok: true, data: { rows: wd.rows.filter((r) => r.atSite).slice(0, 3), covered: wd.covered.length > 0, instN: wd.instN } };
+    if (WATER_ON) res.water = { ok: true, data: wd };
+  } catch (e) { if (WATER_ON) res.water = { ok: false, err: e && e.message ? e.message : String(e) }; }
 
   return sig;
 }
@@ -5349,6 +5352,15 @@ function workforceBlock(report) {
 // 인허가일은 설비 도입 시점이다. 숫자를 그대로 두면 읽는 사람이 매번 환산해야 한다.
 // 종별 기준은 대기환경보전법 시행령(연간 대기오염물질 발생량).
 const AIR_KIND = { 1: ['80톤 이상', '대형'], 2: ['20~80톤', '중대형'], 3: ['10~20톤', '중형'], 4: ['2~10톤', '중소형'], 5: ['2톤 미만', '소형'] };
+// 주생산품 칸에 「기초화장품(12백만개)」처럼 연간 생산량까지 적어 낸 곳이 있다 — 가동일로 나누면 하루 물량이 나온다
+function airOutput(c) {
+  const m = String((c && c.product) || '').match(/([\d,.]+)\s*(억|천만|백만|십만|만|천)?\s*(개|톤|kg|㎏|EA)/i);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, '')) * ({ 억: 1e8, 천만: 1e7, 백만: 1e6, 십만: 1e5, 만: 1e4, 천: 1e3 }[m[2]] || 1), u = /개|EA/i.test(m[3]) ? '개' : /톤/.test(m[3]) ? '톤' : 'kg';
+  if (!(n > 0)) return null;
+  const f = (v) => (v >= 1e4 && u === '개' ? `${(v / 1e4).toLocaleString('ko-KR', { maximumFractionDigits: v < 1e5 ? 1 : 0 })}만${u}` : `${v.toLocaleString('ko-KR', { maximumFractionDigits: v < 10 ? 1 : 0 })}${u}`);
+  return { year: f(n), day: c.days ? f(n / c.days) : '' };
+}
 function airInferLine(c, M) {
   if (!c) return '';
   const bits = [];
@@ -5359,12 +5371,17 @@ function airInferLine(c, M) {
     const shift = c.hours >= 22 ? '3교대 연속 가동' : c.hours >= 16 ? '2교대' : c.hours >= 11 ? '1교대 + 연장' : '주간 1교대';
     bits.push(`연 ${c.days}일 × ${c.hours}시간 = <b>연 ${(c.days * c.hours).toLocaleString()}시간</b>(가동률 ${rate}% · ${shift})`);
   } else if (c.days) bits.push(`연 ${c.days}일 가동 신고`);
+  const op = airOutput(c);
+  if (op) bits.push(`신고 생산량 연 <b>${op.year}</b>${op.day ? `(하루 약 ${op.day})` : ''}`);
   if (c.permit) {
     const y = Number(String(c.permit).slice(0, 4));
     const age = isFinite(y) ? new Date().getFullYear() - y : null;
     bits.push(`${c.permit} 설치${age != null ? ` — 설비 ${age === 0 ? '1년 미만' : `약 ${age}년차`}` : ''}`);
   }
   if (!bits.length) return '';
+  // 주생산품이 화장품이 아니면 앞 입주사의 신고가 남은 것일 수 있고, 맞으면 그 자리에서 화장품을 만든다는 뜻이다
+  const cosmP = /화장품|크림|로션|샴푸|세정|비누|마스크|스킨|에센스|색조|파우더/.test(c.product || '');
+  const pTail = !c.product ? '' : cosmP ? ` 주생산품이 <b>${esc(c.product)}</b>로 적혀 있어 이 자리에서 화장품을 만든다는 근거가 됩니다.` : ` 주생산품이 <b>${esc(c.product)}</b>로 적혀 있어 앞서 있던 업체의 신고가 남은 것인지 확인하세요.`;
   // 보험 성립일과 견줘 '공장을 언제부터 돌렸는지'를 가늠한다
   const W = M && M.workforce;
   const est = W && W.sites ? W.sites.filter((x) => x.atSite).map((x) => x.est).filter(Boolean).sort()[0] : null;
@@ -5379,7 +5396,7 @@ function airInferLine(c, M) {
           : ` 설비가 보험 성립(${est})보다 ${-gap}년 앞서 신고돼 <b>기존 공장을 넘겨받았을</b> 수 있습니다.`)
       : '';
   }
-  return `<div class="xguess"><i>유추</i><span>${bits.join(' · ')}.${tail}</span></div>`;
+  return `<div class="xguess"><i>유추</i><span>${bits.join(' · ')}.${pTail}${tail}</span></div>`;
 }
 
 // 대기 신고만 다시 조회해 리포트에 채운다(조회 때 응답 지연으로 빠진 경우)
@@ -5399,6 +5416,62 @@ async function airRetry(report) {
     if (fld && c) { fld.value = `${c.kind || '신고'} · ${c.status || ''}`.trim(); fld.data_gap = false; fld.grade = c.isClosed ? 'C' : 'A'; fld.as_of = new Date().toISOString().slice(0, 10); fld.note = '다시 조회해 채운 값'; }
     try { saveLastReport(report); } catch { /* 저장 못 해도 동작 */ }
   } catch { /* 여전히 실패 — 버튼이 다시 살아난다 */ }
+}
+
+// ── 제조 여부 근거 ──
+// 허가·CGMP는 「만들 수 있다」는 자격이고, 배출시설·보험 인력·공장등록 업종은 「거기서 돌린다」는 흔적이다.
+// 흩어져 있던 근거를 한 표로 모은다. st: run(가동 흔적) · sup(뒷받침) · lic(자격) · no(반대 신호) · na(자료 없음)
+const FCT_MAKE = /^2042[23]$/, FCT_PACK = /^(75994|82920)$/;
+function mfgEvidence(R) {
+  const M = (R && R.meta) || {};
+  if (!M.live) return null;
+  const val = (L, k) => { const f = (L || []).find((x) => x.key === k); return f && !f.data_gap && f.value != null ? String(f.value) : ''; };
+  const E = [], add = (st, k, v, why, link) => E.push({ st, k, v, why, link });
+  const lic = val(R.basic, '제조업 등록'), licOk = !!lic && !/미확인|없음|미등록|책임판매만/.test(lic);
+  if (licOk) add('lic', '화장품 제조업 등록', '식약처 명단에 있음', '만들 수 있는 자격입니다. 지금 만드는지는 다른 근거로 봅니다.');
+  else add('no', '화장품 제조업 등록', '확인되지 않음', '제조업 등록이 없으면 직접 제조할 수 없습니다. 허가증부터 확인하세요.');
+  if (val(R.capacity, 'CGMP 적합업소')) add('lic', 'CGMP 적합업소', '식약처 명단에 있음', '제조 설비와 품질 체계를 현장 심사로 확인받은 곳입니다.');
+  // 공장등록 업종 — 20423 화장품 제조 / 75994 포장 및 충전
+  const F = M.fct_sites || [], mk = F.filter((x) => x.codes.some((c) => FCT_MAKE.test(c)) || /화장품\s*제조/.test(x.ind)), pk = F.filter((x) => x.codes.some((c) => FCT_PACK.test(c)) || /포장|충전/.test(x.ind));
+  const pr = (x) => (x.prod ? `, 생산품 ${x.prod}` : '');
+  if (mk.length) add('sup', '공장등록 업종', `화장품 제조업${mk.length > 1 ? ` ${mk.length}곳` : ''}${pr(mk[0])}`, `산업단지공단 공장등록에 화장품 제조로 신고돼 있습니다${mk[0].reg ? `(${mk[0].reg} 등록)` : ''}.`);
+  else if (pk.length) add('no', '공장등록 업종', `포장 및 충전업${pr(pk[0])}`, '내용물을 직접 만드는 공장이 아니라 받아서 채우고 포장하는 공장으로 신고돼 있습니다. 벌크 제조 여부를 물어보세요.');
+  else if (F.length) add('no', '공장등록 업종', `${F[0].ind || '화장품 아님'}${pr(F[0])}`, '공장등록은 있으나 화장품 제조업이 아닙니다.');
+  else add('na', '공장등록 업종', '등록 없음', '500㎡ 미만 공장은 등록 의무가 없어, 없다고 해서 제조하지 않는다는 뜻은 아닙니다.');
+  // 대기 배출시설
+  const A = M.air, a1 = A && A.rows ? A.rows.filter((r) => r.atSite) : [], on = a1.find((r) => !r.isClosed);
+  if (on) {
+    const oth = on.product && !/화장품|크림|로션|샴푸|세정|비누|마스크|스킨|의약|향료|에센스|색조|파우더|기타/.test(on.product);
+    const run = [on.kind, on.days ? `연 ${on.days}일` : '', on.hours ? `하루 ${on.hours}시간` : '', on.product ? `주생산품 ${on.product}` : '', airOutput(on) && airOutput(on).day ? `하루 약 ${airOutput(on).day}` : ''].filter(Boolean).join(', ');
+    add(oth ? 'na' : 'run', '대기 배출시설', `영업 중${run ? `, ${run}` : ''}`, oth ? '제조소 주소와 같지만 주생산품이 화장품이 아닙니다. 앞서 있던 업체나 옆 회사의 시설일 수 있습니다.' : '보일러·건조·분체 같은 생산 설비를 신고하고 운영 중인 자리입니다.');
+  } else if (a1.length) add('no', '대기 배출시설', `${a1[0].status || '폐업'}${a1[0].closed ? ` (${a1[0].closed})` : ''}`, '제조소 주소의 배출시설이 닫혔습니다. 설비를 옮겼거나 가동을 멈췄을 수 있습니다.');
+  else if (A) add('na', '대기 배출시설', '신고 없음', '전기로 가열하거나 규모가 작으면 신고 대상이 아닙니다.');
+  // 폐수 — 등재된 때만 근거로 쓰고, 없을 때는 지역 자료가 있는지까지 구분한다
+  const W = M.water_ev;
+  if (W && W.rows.length) { const c = W.rows[0]; add(/화장품|세제|계면활성/.test(c.kind) ? 'run' : 'sup', '폐수 배출시설', `등재, ${c.kind || '업종 미상'}`, '세척수가 나오는 생산 공정이 있다고 지자체에 등록된 자리입니다.'); }
+  else if (W) add('na', '폐수 배출시설', W.covered ? '등재 없음' : '이 지역은 자료 없음', W.covered ? '폐수를 위탁 처리하거나 양이 적으면 올라가지 않습니다.' : `공개한 시군구가 ${W.instN}곳뿐이라 판단할 수 없습니다.`);
+  // 보험 업종·인원
+  const S = ((M.workforce || {}).sites || []).filter((x) => x.atSite), c1 = S.filter((x) => x.cosm), cnt = (L) => L.reduce((a, x) => a + (x.cnt || 0), 0);
+  if (c1.length && cnt(c1)) add('run', '산재보험 업종과 인원', `화장품 제조, ${cnt(c1).toLocaleString()}명`, '제조소 주소에서 화장품 제조 업종으로 보험료를 내는 직원이 있습니다.');
+  else if (S.length && cnt(S)) add('sup', '산재보험 업종과 인원', `${(S[0].sj && S[0].sj.ind) || (S[0].gy && S[0].gy.ind) || '업종 미상'}, ${cnt(S).toLocaleString()}명`, '제조소 주소에 직원은 있지만 업종이 화장품 제조가 아닙니다. 맡은 일을 확인하세요.');
+  else if (M.workforce) add('na', '산재보험 업종과 인원', '제조소 주소에는 없음', '본사에서 한꺼번에 신고했거나 도급 인력으로 돌리는 경우일 수 있습니다.');
+  // 식약처 보고품목 — 제조 칸에 이 업체가 적힌 것
+  const rp = ((M.prod_src || {}).rpt) || [], made = rp.filter((x) => x.m).length;
+  if (made) add('sup', '기능성 보고품목', `제조원으로 적힌 품목 ${made}${rp.length >= 300 ? '개 이상' : '개'}`, '보고서의 제조원 칸에 이 업체 이름이 있습니다.');
+  else if (rp.length) add('na', '기능성 보고품목', `${rp.length}품목 보고, 제조원 표시는 없음`, '보고한 회사가 이 업체라는 뜻이며, 생산은 다른 곳에 맡겼을 수 있습니다.');
+  // 건축물대장 용도
+  const bd = ((M.bld || {}).bldgs) || [], fb = bd.filter((b) => /공장|제조/.test(`${b.purpose || ''} ${b.etc || ''}`));
+  if (fb.length) add('sup', '건물 용도', `공장 ${fb.length}동`, '건축물대장에 공장으로 올라 있어 제조 설비를 둘 수 있는 건물입니다.');
+  else if (bd.length) add('na', '건물 용도', bd[0].purpose || '공장 아님', '공장 용도가 아닙니다. 근린생활시설에서도 소규모 제조는 가능합니다.');
+  // 생산직 채용
+  const hr = Object.entries(((R.hiring || {}).byRole) || {}).reduce((a, [k, n]) => a + (/생산|제조/.test(k) ? n : 0), 0);
+  if (hr) add('sup', '생산직 채용', `공고 ${hr}건`, '제조·충전·포장 인력을 뽑은 기록입니다. 근무지가 이 공장인지는 공고에서 확인하세요.');
+  // 홈페이지에 적힌 설비
+  const D = (R._siteDeep && R._siteDeep.data) || {}, eq = ((D.tabs && D.tabs.equipTerms) || []).filter((g) => /제조|충전|유화/.test(g.grp)).flatMap((g) => g.terms);
+  if (eq.length) add('sup', '홈페이지 설비', [...new Set(eq)].slice(0, 5).join(', '), '업체가 스스로 적은 내용이라 현장에서 실물을 확인해야 합니다.');
+  const n = (s) => E.filter((x) => x.st === s).length, run = n('run'), sup = n('sup'), packOnly = !mk.length && !!pk.length;
+  const lv = !licOk ? ['제조업 등록 확인 필요', 'wv'] : packOnly ? ['충전·포장 위주로 보임', 'wv'] : run >= 2 || (run && sup >= 2) ? ['직접 제조 확인', ''] : run || sup >= 2 ? ['직접 제조 유력', ''] : ['가동 흔적 부족', 'wv'];
+  return { list: E, na: E.filter((x) => x.st === 'na'), run, sup, no: n('no'), label: lv[0], cls: lv[1] };
 }
 
 function airSecHtml(M) {
@@ -8636,7 +8709,7 @@ function renderAreaTab(report) {
   });
   wrap.addEventListener('toggle', (e) => {
     if (e.target.classList && e.target.classList.contains('at-cfold')) ui.candOpen = e.target.open;
-    if (e.target.classList && e.target.classList.contains('at-more')) ui.more = e.target.open;
+    if (e.target.classList && e.target.classList.contains('at-more')) ui[e.target.hasAttribute('data-ui-truck') ? 'truck' : 'more'] = e.target.open;
   }, true);
   wrap.addEventListener('click', (e) => {
     const vb = e.target.closest('[data-s3view]');

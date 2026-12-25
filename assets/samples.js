@@ -918,6 +918,10 @@ function assembleLiveReport(name, corp, res) {
     Object.values(fctHit).find(looksAddr) ?? null) : null;
   const fctProduct = fctHit ? (fctHit.mainProductCn ?? fctHit.prdlstNm ?? fctHit.prductNm ?? fctHit.MAIN_PRDLST ?? null) : null;
   const fctInduty = fctHit ? (fctHit.indutyNm ?? null) : null;
+  // 같은 회사의 공장등록 전부 — 업종(화장품 제조 · 충전포장 · 연구)이 등록마다 달라 제조 여부 근거로 쓴다
+  const fctSites = fctList.filter((it) => it === fctHit || matchMine(name, [it])).slice(0, 12).map((it) => ({
+    addr: it.rnAdres || '', ind: it.indutyNm || '', codes: String(it.indutyCodes || it.rprsntvIndutyCode || '').split(/\s*,\s*/).filter(Boolean),
+    prod: it.mainProductCn || '', emp: Number(it.allEmplyCo) || null, reg: fmtDate(it.frstFctryRegistDe) || null, complex: it.irsttNm || '' }));
   const fctEmpl = fctHit ? (fctHit.allEmplyCo ?? fctHit.emplyCo ?? null) : null; // 공장등록 종업원수
   // 실제 응답에 rprsntvNm·cmpnyTelno·cmpnyFxnum·irsttNm 이 들어 있는데 여태 읽지 않았다.
   // 대표자와 전화번호를 웹페이지에서 긁어 오고 있었는데, 같은 값이 공공 API에 A등급으로 있었다.
@@ -1437,6 +1441,11 @@ function assembleLiveReport(name, corp, res) {
       const lic = !!(mk || ned);
       const sig = [airOn ? '대기배출 신고(영업)' : '', waterOn ? '폐수배출 등재' : '', wfOn ? '제조소 주소 보험 인력' : ''].filter(Boolean);
       const n = sig.length;
+      // 공장등록이 「포장 및 충전업」뿐이면 내용물을 만드는 공장으로 단정하지 않는다
+      const isMake = (x) => x.codes.some((c) => /^2042[23]$/.test(c)) || /화장품\s*제조/.test(x.ind);
+      const pack = !fctSites.some(isMake) && fctSites.find((x) => x.codes.some((c) => /^(75994|82920)$/.test(c)) || /포장|충전/.test(x.ind));
+      if (lic && pack) return f('자체 제조 근거', `충전·포장 위주로 보임 — 공장등록 업종 ${pack.ind || '포장 및 충전업'}${n ? ` · ${sig.join(' · ')}` : ''}`, 'C', '공장등록·대기배출·고용산재보험 대조', today,
+        '공장등록 업종이 화장품 제조가 아니라 포장·충전입니다 — 내용물(벌크)을 직접 만드는지, 받아서 채우기만 하는지 확인하세요');
       const val = !lic ? '제조업 허가 미확인' : n >= 2 ? `자체 제조 확인 — ${sig.join(' · ')}` : n === 1 ? `자체 제조 유력 — ${sig[0]}` : '설비 가동 흔적 미확인';
       const gaps = [!airOn ? '대기배출' : '', !waterOnF ? '' : !waterOn ? (waterInfo && !waterInfo.covered ? '폐수(지역 자료 없음)' : '폐수') : '', !wfOn ? '보험 인력' : ''].filter(Boolean);
       return f('자체 제조 근거', val, !lic ? 'D' : n >= 2 ? 'A' : n === 1 ? 'B' : 'C', waterOnF ? '대기배출·폐수배출·고용산재보험 대조' : '대기배출·고용산재보험 대조', today,
@@ -2084,6 +2093,8 @@ function assembleLiveReport(name, corp, res) {
         trend: (npsData && npsData.trend) || null, trendSite: (npsData && npsData.trendSite) || null,
         fctEmpl: fctEmpl != null && fctEmpl !== '' ? Number(fctEmpl) : null, fctRegDe: fctRegDe || null,
       },
+      fct_sites: fctSites,                                      // 공장등록 업종·생산품(제조 여부 근거)
+      water_ev: R.waterEv && R.waterEv.ok ? R.waterEv.data : null,   // 폐수배출사업장 등재(제조소 주소 일치 건만)
       air: airInfo,                                             // 대기배출시설 신고(제조소 주소 대조)
       water: waterInfo,                                         // 폐수배출사업장(표준데이터 색인 · 제조소 주소 대조)
       max_age_years: 5, live: true, src_status, factory_homepage: fctHmpadr || null,
