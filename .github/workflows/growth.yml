@@ -9,7 +9,7 @@ name: Build growth signals (NPS monthly)
 on:
   schedule:
     - cron: '13 22 * * *'
-    # 아침에 포털 접속이 안 됐을 때 다시 — 새 파일이 없으면 바로 끝난다(채용·명단은 아침 한 번만)
+    # 아침에 포털 접속이 안 됐을 때 다시 — 새 파일이 없으면 바로 끝난다
     - cron: '43 2 * * *'
     - cron: '43 6 * * *'
     - cron: '43 10 * * *'
@@ -37,6 +37,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # 채용·명단은 하루 한 번 — 아침에 접속이 안 돼 못 받았으면(마지막 갱신이 18시간 넘음) 다음 예약 실행이 이어 받는다
+      - name: Due
+        id: due
+        run: |
+          node -e "const at=Date.parse(require('./data/growth/makers.json').builtAt)||0; if(Date.now()-at>18*36e5) console.log('makers=1')" >> "$GITHUB_OUTPUT"
       - name: Build
         id: nps
         env:
@@ -51,7 +56,7 @@ jobs:
         continue-on-error: true      # 포털이 안 돼도 채용·명단은 갱신한다 — 마지막 단계에서 실패로 표시
       # 채용공고 급등(사람인·고용24 공식 API) — 키가 없으면 사유만 남기고 넘어간다. 국민연금 집계와 따로 실패해도 된다.
       - name: Jobs
-        if: github.event_name != 'schedule' || github.event.schedule == '13 22 * * *'
+        if: github.event_name != 'schedule' || steps.due.outputs.makers == '1'
         continue-on-error: true
         env:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
@@ -60,7 +65,7 @@ jobs:
         run: node scripts/build-jobs.mjs
       # 화장품 제조업 명단 누적 비교(매주 자동으로도 돈다 — makers.yml). 실패해도 다른 집계는 커밋한다.
       - name: Makers
-        if: github.event_name != 'schedule' || github.event.schedule == '13 22 * * *'
+        if: github.event_name != 'schedule' || steps.due.outputs.makers == '1'
         continue-on-error: true
         env:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
