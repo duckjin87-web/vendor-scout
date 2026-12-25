@@ -327,46 +327,92 @@ const SH_ROWS = {
       + shMore('exc', ex, 0, (a) => (a.length ? `<ul class="sh-mu sh-ul">${a.map((x) => `<li>${esc(x.date || '')} <a href="${esc(x.link || '#')}" target="_blank" rel="noopener" title="${esc(x.why || '')}">${esc(shPlain(x.title))}</a></li>`).join('')}</ul>` : ''), `관련 없어 제외한 자료 ${ex.length}건 보기`) };
   },
 
+  // 홈페이지 — 위에는 어느 주소를 읽었는지, 아래에는 읽은 내용을 분류별로. 주소가 모호하면 후보를 고르거나 직접 넣는다
   hp(R, C) {
-    const T0 = (d) => { const t = d.tabs || {}; return (t.cert || []).length || (t.equip || []).length || (t.equipTerms || []).length || (t.capa || []).length || (d.certDocs || []).length; };
     if (!C.live.hp) return null;
-    const hp = R._homepage, p = hp && hp.proposed, S = R._siteDeep, d = (S && S.data) || null, K = [];
-    if (!p && d && S.base) K.push({ k: '유력 후보', v: `<a href="${esc(S.base)}" target="_blank" rel="noopener"><b>${esc(shHost(S.base))}</b></a> ${shMu('이 업체 것인지 확인 필요')}` });
-    if (p) {
-      K.push({ k: '주소', v: `<a href="${esc(p.url)}" target="_blank" rel="noopener"><b>${esc(p.host || shHost(p.url))}</b></a>`, n: `${(p.matches || []).join(', ')} 일치, 신뢰점수 ${p.score}` });
-      if (p.contact && p.contact.tel) K.push({ k: '대표전화', v: `<a href="tel:${esc(p.contact.tel.replace(/\D/g, ''))}">${esc(p.contact.tel)}</a>` });
-      if (p.contact && p.contact.email) K.push({ k: '대표메일', v: `<a href="mailto:${esc(p.contact.email)}">${esc(p.contact.email)}</a>` });
-      const oo = (d && d.business_type) || (p.extract && p.extract.oemOdm) || [];
-      if (oo.length) K.push({ k: '사업 형태', v: esc([].concat(oo).join(', ')) });
-    }
-    if (d) {
-      // 방문 전에 바로 쓰는 순서로 — 인증, 설비, 생산능력, 제품. 낱말만 모은 항목은 분석 상세에 둔다
-      const j = (a) => (Array.isArray(a) ? a : a ? [a] : []).map((x) => (typeof x === 'string' ? x : x.label || '')).filter(Boolean), T = d.tabs || {};
-      const list = (a, n) => { const u = [...new Set(a)]; return esc(u.slice(0, n).join(', ')) + (u.length > n ? ` ${shMu(`외 ${u.length - n}건`)}` : ''); };
-      const bare = (t) => String(t).replace(/\s*\((?!미국|중국)[^)]*\)/g, '').trim();
-      const own = (T.cert || []).filter((c) => (c.level || 'own') === 'own' && !/특허/.test(c.label)).map((c) => bare(c.label)), men = (T.cert || []).filter((c) => c.level === 'mention' && !/특허/.test(c.label)).map((c) => bare(c.label));
-      if (own.length || men.length) K.push({ k: '인증', v: (own.length ? `<b>${list(own, 8)}</b>` : '') + (men.length ? `${own.length ? '<br>' : ''}${shMu(`이름만 언급: ${[...new Set(men)].join(', ')}`)}` : '') });
-      const doc = d.certDocs || [];
-      if (doc.length) {
-        const ip = /특허증|상표|디자인|실용신안/, main = doc.filter((x) => !ip.test(x.n)), n = {}; doc.filter((x) => ip.test(x.n)).forEach((x) => { n[x.n] = (n[x.n] || 0) + 1; });
-        K.push({ k: '인증서 그림', v: [...main.map((x) => `<a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.n)}</a>${x.until ? ` ${certUntil(x)}` : ''}`), ...Object.entries(n).map(([k, v]) => `${esc(k)} ${v}건`)].join('<br>') });
-      }
-      const eq = [...(T.equipTerms || []).filter((g) => !/시설|안전/.test(g.grp)).flatMap((g) => g.terms || []).map((t) => String(t).replace(/\s*\(이미지\)$/, '')), ...(T.equip || []).filter((x) => x.confidence !== 'low').map((x) => bare(x.label))];
-      if (eq.length) K.push({ k: '설비', v: list(eq, 10) });
-      const cp = (T.capa || []).map((c) => `${c.kind} ${c.value}`.replace(/\s+/g, ' ')); if (cp.length) K.push({ k: '생산능력', v: list(cp, 5) });
-      if (j(d.product_categories).length) K.push({ k: '제품군', v: esc(j(d.product_categories).join(', ')) });
-      if (j(d.export_markets).length) K.push({ k: '수출국', v: esc(j(d.export_markets).join(', ')) });
-      const sz = j(d.notable).filter((x) => /대지면적.*연면적/.test(x)).map((x) => x.replace(/m\s?2/g, '㎡').replace(/\s*:\s*/g, ' ').replace(/ ㎡/g, '㎡')); if (sz.length) K.push({ k: '부지·연면적', v: esc(sz.slice(0, 3).join(', ')) });
-      if (j(d.production_sites).length) K.push({ k: '생산지', v: esc([...new Set(j(d.production_sites).map((x) => x.slice(0, 60)))].slice(0, 2).join(', ')) });
-      if (j(d.rnd_centers).length) K.push({ k: '연구소', v: '있음(홈페이지 표기)' });
-    }
+    const hp = R._homepage, p = hp && hp.proposed, S = R._siteDeep, d = (S && S.data) || null, T = (d && d.tabs) || {}, ui = SH.ui, K = [];
+    const arr = (a) => (Array.isArray(a) ? a : a ? [a] : []).map((x) => (typeof x === 'string' ? x : (x && (x.label || x.name)) || '')).filter(Boolean);
+    const say = (t) => shPlain(t).replace(/^[\s·•*※✓▶■\-–]+/, ''), uq = (a) => [...new Set(a)], src = (u) => (/^https?:/.test(u || '') ? `<a href="${esc(u)}" target="_blank" rel="noopener">열기</a>` : '');
+    const link = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
+
+    // ① 주소
+    const cand = ((hp && hp.candidates) || []).filter((c) => c && c.url && (c.score || 0) > 0 && !(p && shHost(c.url) === shHost(p.url)));
+    const firm = p && (p.bodyHits || []).some((k) => k !== '상호');
+    const amb = p && !p.user && !firm && cand.some((c) => (c.bodyHits || []).length && c.score >= p.score - 1);
+    const wait = hp === undefined, busy = S && S.loading, best = !p && d && S.base;
+    if (p) K.push({ k: '주소', v: `<b>${link(p.url, shHost(p.url) || p.host)}</b>`, n: p.user ? '직접 정한 주소입니다. 다음 조회에도 이 주소를 씁니다' : `${(p.matches || []).join(', ')} 일치, 신뢰점수 ${p.score}` });
+    else if (best) K.push({ k: '유력 후보', v: `<b>${link(S.base, shHost(S.base))}</b> ${shMu('이 업체 것인지 확인 필요')}` });
+    const ct = (p && p.contact) || {};
+    if (ct.tel) K.push({ k: '대표전화', v: `<a href="tel:${esc(ct.tel.replace(/\D/g, ''))}">${esc(ct.tel)}</a>` });
+    if (ct.email) K.push({ k: '대표메일', v: `<a href="mailto:${esc(ct.email)}">${esc(ct.email)}</a>` });
     const hv = (S && S.harvest) || {};
-    if ((hv.pdfMiss || []).length) K.push({ k: '회사소개서', v: hv.pdfMiss.map((x) => `<a href="${esc(x.href)}" target="_blank" rel="noopener">PDF 열기</a>`).join(', ') + ` ${shMu('용량이 커서 내용은 읽지 못했습니다')}` });
-    const scope = S && S.loading ? '설비·인증을 찾는 중입니다' : S && S.ocrBusy ? '그림 속 글자를 읽는 중입니다. 끝나면 인증서와 설비가 더해집니다'
-      : d ? [`${(S.pages || []).length}쪽`, (hv.pdfs || []).length ? `소개서 PDF ${hv.pdfs.length}건` : '', S.ocr ? `그림 ${S.ocr.tried}장` : ''].filter(Boolean).join(', ') + '을 읽었습니다' + (T0(d) ? '' : '. 인증·설비·생산능력 표기는 없었습니다') : '';
+    const scope = busy ? `${esc(shHost((p && p.url) || S.base || '') || '홈페이지')}를 읽는 중입니다` : S && S.ocrBusy ? `그림 속 글자를 읽는 중입니다. <span data-hp-ocr>${esc(S.ocrBusy)}</span>`
+      : d ? [`${(S.pages || []).length}쪽`, (hv.pdfs || []).length ? `소개서 PDF ${hv.pdfs.length}건` : '', S.ocr ? `그림 ${S.ocr.tried}장` : ''].filter(Boolean).join(', ') + '을 읽었습니다' : S && S.err ? esc(S.err) : wait ? '홈페이지를 찾는 중입니다' : '';
     if (scope) K.push({ k: '확인 범위', v: shMu(scope) });
-    const o = SH.ui.more.hp != null ? SH.ui.more.hp : !d;
-    return { s: p ? `근거 ${(p.matches || []).length}종 일치` : hp === undefined ? '찾는 중' : shSt('찾지 못함', 'wv'), h: shKv(K) + `<button type="button" class="sh-mr" data-sh-more="hp" data-sh-flip="${o ? 0 : 1}" aria-expanded="${o}">${o ? '분석 상세 접기' : '다른 후보, 주소 직접 입력, 분석 상세 보기'}</button><div data-sh-live="hp"${o ? '' : ' hidden'}></div>` };
+    if ((hv.pdfs || []).length) K.push({ k: '회사소개서', v: hv.pdfs.map((x) => link(x.u, String(x.name || 'PDF').slice(0, 30))).join(', ') });
+    if ((hv.pdfMiss || []).length) K.push({ k: '못 읽은 PDF', v: hv.pdfMiss.map((x) => link(x.href, 'PDF 열기')).join(', ') + ` ${shMu('용량이 커서 내용은 읽지 못했습니다')}` });
+
+    // ② 주소 고르기 — 확정하지 못했거나 비슷한 곳이 또 있으면 펼쳐 둔다
+    const need = (!p && !wait) || amb, open = ui.more.hppick != null ? ui.more.hppick : need;
+    let pick = '';
+    if (open) {
+      const L = p ? cand : cand.slice().sort((a, b) => (shHost(b.url) === shHost(S && S.base)) - (shHost(a.url) === shHost(S && S.base)));
+      const why = amb ? '상호가 비슷한 곳이 또 있습니다. 위 주소가 아니면 골라 주세요' : p || wait ? '' : L.length ? '이 업체 것이라고 확정할 근거가 부족합니다. 맞는 곳을 골라 주세요' : '후보를 찾지 못했습니다. 주소를 알면 넣어 주세요';
+      pick = `<div class="sh-hpp">${shH3('홈페이지 주소 고르기')}${why ? `<p class="sh-hl">${why}</p>` : ''}`
+        + shMore('hpcand', L, 5, (a) => shTb(['후보 주소', ['맞은 근거', 'w'], ['', 'act']], a.map((c) => [link(c.url, shHost(c.url)), esc((c.matches || []).join(', ')), `<button type="button" class="nb-btn sm" data-sh-act="hppick" data-u="${esc(c.url)}">${!p && d && shHost(c.url) === shHost(S.base) ? '이 업체가 맞습니다' : '이 주소로 분석'}</button>`])), `다른 후보 ${L.length - 5}곳 더 보기`)
+        + `<form class="sh-hpf" data-sh-hpf><label for="shHpUrl">주소 직접 입력</label><input id="shHpUrl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.co.kr" value="${esc(ui.hpUrl || '')}"><button type="submit" class="nb-btn sm dark">이 주소로 분석</button></form></div>`;
+    }
+    const btn = [!need ? `<button type="button" class="sh-mr" data-sh-more="hppick" data-sh-flip="${open ? 0 : 1}" aria-expanded="${open}">${open ? '주소 고르기 닫기' : '홈페이지 주소 바꾸기'}</button>` : '',
+      p && p.user ? '<button type="button" class="sh-mr" data-sh-act="hpauto">자동으로 찾은 결과로 되돌리기</button>' : '',
+      S && !busy && !S.ocr && !S.ocrBusy && (S.ocrCands || []).length ? `<button type="button" class="sh-mr" data-sh-act="hpocr">그림 속 글자도 읽기(${Math.min(16, S.ocrCands.length)}장, 30초~1분)</button>` : ''].join('');
+
+    // ③ 내용 — 분류마다 [이름, 건수, 표]. 근거 문구와 원문 쪽을 같은 줄에 둔다
+    const G = [], none = [];
+    const add = (k, n, h) => { if (n) G.push({ k, n, h }); else none.push(k); };
+    if (d) {
+      const LV = { own: '보유 표기', mention: '이름만 언급', weak: '근거 약함', conflict: '공식자료와 다름' }, ord = ['own', 'conflict', 'weak', 'mention'], lv = (c) => (LV[c.level] ? c.level : 'own');
+      const TS = d.termSrc || {}, SN = { html: '본문', pdf: 'PDF', img: '그림' }, img = /\s*\(이미지\)$/;
+      const from = (t) => TS[String(t).replace(img, '').toLowerCase().replace(/\s/g, '')] || [];
+      const terms = (g) => (g.terms || []).map((t) => { const a = from(t), n = esc(String(t).replace(img, '')); return a[0] && /^https?:/.test(a[0].u) ? link(a[0].u, String(t).replace(img, '')) : n; }).join(', ');
+      const where = (g) => uq((g.terms || []).flatMap((t) => (from(t).length ? from(t).map((x) => SN[x.kind] || x.kind) : [img.test(t) ? '그림' : '본문']))).join(', ');
+      const isPat = (t) => /특허|상표|디자인등록|실용신안/.test(t), cert = (T.cert || []).slice().sort((a, b) => ord.indexOf(lv(a)) - ord.indexOf(lv(b))), docs = d.certDocs || [];
+      const cRow = (c) => ({ c: lv(c) === 'conflict' ? 'sh-hl' : '', r: [esc(c.label), lv(c) === 'own' ? shSt(LV.own) : shMu(LV[lv(c)]), (c.evidence && !c.label.includes(say(c.evidence)) ? esc(say(c.evidence)) : '') + shNt(c.why), src(c.page)] });
+      const dRow = (o) => [esc(o.n), shSt('인증서 그림'), [o.no ? `제${esc(o.no)}호` : '', certUntil(o)].filter(Boolean).join(', '), src(o.u)];
+      const CC = ['인증', '표기', ['근거', 'w'], '원문'], ce = cert.filter((c) => !isPat(c.label)), dc = docs.filter((o) => !isPat(o.n)), ct2 = T.certTerms || [];
+      const cr = [...dc.map(dRow), ...ce.map(cRow)];
+      add('인증·규제', cr.length + ct2.length, ((R._siteDeep.conflicts || []).map((c) => `<p class="sh-hl">${esc(c.label)}: ${esc(c.detail)}</p>`).join('')) + shMore('hpcert', cr, 6, (a) => shTb(CC, a), `인증 ${cr.length - 6}건 더 보기`) + shKv(ct2.map((g) => ({ k: g.grp, v: terms(g) })), 1));
+
+      const CF = { high: '본문과 그림', mid: '본문', low: '그림 이름' }, eg = {};
+      (T.equip || []).forEach((e) => { (eg[e.grp] = eg[e.grp] || []).push(e); });
+      const er = [...(T.equipTerms || []).map((g) => [esc(g.grp), terms(g), shMu(where(g)), '']),
+        ...Object.values(eg).flat().map((e) => [esc(e.grp), `${esc(e.label)} ${shMu('(추정)')}`, shMu(CF[e.confidence] || ''), (e.evidence || []).map((x) => esc(say(String(x).replace(/^본문:\s*/, '').replace(/^이미지:/, '그림:')))).join('<br>')])];
+      const ev = ((d.equipment_inferred || {}).vendors || []).map((v) => v.name);
+      add('생산설비', er.length + (d.equipment || []).length, shMore('hpeq', er, 6, (a) => shTb(['구분', ['설비', 'w'], '확인한 곳', ['근거', 'w']], a), `설비 ${er.length - 6}건 더 보기`) + shKv([{ k: '설비 제조사', v: esc(ev.join(', ')) }, { k: '설비 문구', v: arr(d.equipment).map((x) => esc(say(x))).join('<br>') }], 1));
+
+      const cp = T.capa || [], area = arr(d.notable).filter((x) => /대지면적.*연면적/.test(x)), nt = (x) => esc(say(x).replace(/m\s?2/g, '㎡').replace(/\s*:\s*/g, ' ').replace(/ ㎡/g, '㎡'));
+      const site = uq(arr(d.production_sites).map(say).filter((x) => !/\d{4}-\d{2}-\d{2}|표창|수상|선정/.test(x))).filter((x, i, a) => !a.some((y, j) => j !== i && y.includes(x)));
+      add('생산능력·사업장', cp.length + area.length + site.length, shMore('hpcapa', cp, 6, (a) => shTb(['구분', '수치', ['근거', 'w'], '원문'], a.map((c) => [esc(c.kind), `<b>${esc(String(c.value).replace(/\s+/g, ' '))}</b>`, esc(say(c.context)), src(c.page)])), `수치 ${cp.length - 6}건 더 보기`)
+        + shKv([{ k: '부지·연면적', v: area.map(nt).join('<br>') }, { k: '생산 사업장', v: site.map(esc).join('<br>') }, { k: '적힌 주소', v: site.length || area.length ? esc(d.hq_address || '') : '' }], 1));
+
+      const pi = arr(d.production_items), pc = arr(d.product_categories), bt = uq([...arr(d.business_type), ...((p && p.extract && p.extract.oemOdm) || [])]);
+      add('제품·사업 형태', pc.length + bt.length + pi.length, shKv([{ k: '제품군', v: esc(pc.join(', ')) }, { k: '사업 형태', v: esc(bt.join(', ')) }, { k: '대표 제품 문구', v: pi.map((x) => esc(say(x))).join('<br>') }], 1));
+
+      const pr = [...docs.filter((o) => isPat(o.n)).map(dRow), ...cert.filter((c) => isPat(c.label)).map(cRow)], rd = arr(d.rnd_centers);
+      add('연구·특허', pr.length + rd.length, shMore('hppat', pr, 5, (a) => shTb(['항목', '표기', ['근거', 'w'], '원문'], a), `${pr.length - 5}건 더 보기`) + shKv([{ k: '연구소', v: rd.length ? esc(rd.map((x) => (/언급/.test(x) ? '기업부설연구소 또는 R&D 조직을 적어 두었습니다' : x)).join(', ')) : '' }], 1));
+
+      const cv = cp.map((c) => String(c.value).replace(/\s/g, '')), ex = arr(d.export_markets), et = uq(arr(d.notable).map(say)).filter((x) => !/대지면적|연면적|건축면적/.test(x) && !cv.some((v) => v && x.replace(/\s/g, '').includes(v)));
+      add('수출·거래', ex.length + et.length, shKv([{ k: '수출국', v: esc(ex.join(', ')) }, { k: '거래·실적 문구', v: et.map(esc).join('<br>') }], 1));
+    }
+    const on = G.some((g) => g.k === ui.cat.hp) ? ui.cat.hp : null, tab = (k, t, b) => `<button type="button" data-sh-cat="hp|${esc(k)}" aria-pressed="${b}">${esc(t)}</button>`;
+    const body = d ? `<div class="sh-hpc">${G.length > 1 ? `<div class="sh-fl">${tab('', '전체', !on)}${G.map((g) => tab(g.k, `${g.k} ${g.n}`, on === g.k)).join('')}</div>` : ''}`
+      + (best ? `<p class="sh-mu">아래는 ${esc(shHost(S.base))}에서 읽은 내용입니다. 이 업체가 아니면 위에서 다른 주소를 고르세요.</p>` : '')
+      + G.filter((g) => !on || g.k === on).map((g) => `<section>${shH3(g.k, `${g.n}건`)}${g.h}</section>`).join('')
+      + (none.length && !on && !S.ocrBusy ? `<p class="sh-mu">홈페이지에서 찾지 못한 분류: ${none.join(', ')}. 방문 때 물어볼 항목입니다.</p>` : '')
+      + (!on && arr((d.keywords || []).map((k) => k.word || k)).length ? shKv([{ k: '자주 나온 낱말', v: shMu(esc((d.keywords || []).map((k) => k.word || k).slice(0, 15).join(', '))) }], 1) : '')
+      + (S.ocr && (S.ocr.imgs || []).some((x) => x.text) && !on ? shMore('hpraw', S.ocr.imgs.filter((x) => x.text), 0, (a) => (a.length ? shTb(['그림', ['읽은 글자', 'w']], a.map((x) => [link(x.url, String(x.file || '그림').slice(0, 28)), esc(shPlain(x.text).slice(0, 400))])) : ''), `그림에서 읽은 글자 ${S.ocr.read}장 보기`) : '')
+      + shNtp('홈페이지에 적힌 내용이라 인증서 원본, 유효기간, 적용 범위는 방문 때 확인하세요. 그림에서 읽은 글자와 번호는 틀릴 수 있습니다.') + '</div>' : '';
+    const st = p && p.user ? '직접 정한 주소' : amb ? shSt('비슷한 곳 있음', 'wv') : p ? `근거 ${(p.matches || []).length}종 일치` : wait ? '찾는 중' : cand.length ? shSt('주소 선택 필요', 'wv') : shSt('주소 입력 필요', 'wv');
+    return { s: st, h: shKv(K) + pick + btn + body + '<div data-sh-live="hp" hidden></div>' };
   },
 
   xc(R) {
@@ -418,7 +464,9 @@ function shPaintRow(id) {
   const c2 = sec.querySelector('.sh-c2');
   // 확인 목록은 입력 중일 수 있어 그대로 두고 옆 칸만 고친다
   if (id === 'check' && c2.querySelector('#visitChecklist')) return;
+  const was = document.activeElement, typing = was && was.id === 'shHpUrl' && c2.contains(was) ? [was.selectionStart, was.selectionEnd] : null;   // 주소를 적는 중에 다시 그려도 이어서 적게
   c2.innerHTML = o.h;
+  if (typing) { const n = c2.querySelector('#shHpUrl'); if (n) { n.focus({ preventScroll: true }); n.setSelectionRange(...typing); } }
   c2.querySelectorAll('[data-sh-live]').forEach((slot) => { const n = SH.C.live[slot.dataset.shLive]; (Array.isArray(n) ? n : [n]).filter(Boolean).forEach((x) => slot.appendChild(x)); });
 }
 let _shRaf = 0;
@@ -455,6 +503,12 @@ function sheetLayout(root, report, actions) {
   root.insertBefore(band, actions);
   root.appendChild(box);
   box.addEventListener('click', shClick);
+  box.addEventListener('input', (e) => { if (e.target.id === 'shHpUrl') { SH.ui.hpUrl = e.target.value; e.target.setCustomValidity(''); } });
+  box.addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-sh-hpf]')) return;
+    e.preventDefault(); const n = e.target.querySelector('input'), u = hpUrlOf(n.value);
+    if (u) shHpSet(u); else { n.setCustomValidity('주소 형식을 확인하세요. 예: example.co.kr'); n.reportValidity(); }
+  });
   box.addEventListener('change', (e) => { const k = e.target.dataset && e.target.dataset.shMemo; if (k) setMemo(M.vendor_id || null, k, e.target.value); });
   return band;
 }
@@ -470,6 +524,7 @@ function sheetAfterTabs(root, band, actions) {
   b.addEventListener('click', () => { const on = !document.body.classList.contains('sh-notes'); set(on); try { localStorage.setItem(SH_NOTE_KEY, on ? '1' : '0'); } catch { /* 이번만 */ } });
   bar.appendChild(b);
 }
+function shHpSet(u) { delete SH.ui.more.hppick; SH.ui.hpUrl = ''; SH.ui.cat.hp = null; setHomepage(SH.R, u); shPaintRow('hp'); }
 function shClick(e) {
   const b = e.target.closest('button'); if (!b || !SH) return;
   const d = b.dataset, row = b.closest('[data-sh-row]'), id = row && row.dataset.shRow;
@@ -478,6 +533,9 @@ function shClick(e) {
   else if (d.shCat != null) { const i = d.shCat.indexOf('|'); SH.ui.cat[d.shCat.slice(0, i)] = d.shCat.slice(i + 1) || null; shPaintRow(id); const n = [...row.querySelectorAll('[data-sh-cat]')].find((x) => x.dataset.shCat === d.shCat); if (n) n.focus({ preventScroll: true }); }
   else if (d.shAct === 'why') openVerdictWhy(SH.R);
   else if (d.shAct === 'csv') downloadCSV(SH.R);
+  else if (d.shAct === 'hppick') shHpSet(d.u);
+  else if (d.shAct === 'hpauto') shHpSet(null);
+  else if (d.shAct === 'hpocr') { const n = SH.root.querySelector('.sdbox .sd-ocr-run'); if (n) { n.click(); shPaintRow('hp'); } }
 }
 // 휴대폰 폭을 넘나들면 그래프 글자 크기를 다시 맞춘다
 { let w = window.innerWidth; window.addEventListener('resize', () => { const n = window.innerWidth; if ((n < 641) !== (w < 641) && SH && SH.root.isConnected) ['prod', 'fin', 'hr'].forEach(shPaintRow); w = n; }); }

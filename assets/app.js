@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 295;
+const BUILD = 296;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -417,13 +417,20 @@ function hpAddrCores(addr) {
 }
 // ── 홈페이지 정보 추출 (생산 CAPA · 인증) ──
 // HTML → 가독 텍스트 (script/style·태그 제거, 엔티티·공백 정리)
+// 「&middot; FDA 등재」처럼 기호 이름이 글자로 남지 않게 한 번에 푼다. 모르는 이름은 그대로 둔다
+const HTML_ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", middot: '·', bull: '•', hellip: '…', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', copy: '©', reg: '®', trade: '™', times: '×', deg: '°', sup2: '²', sup3: '³', plusmn: '±', micro: 'µ', ensp: ' ', emsp: ' ', thinsp: ' ', zwnj: '', zwj: '', shy: '' };
+function decodeEnt(all, n) {
+  if (n[0] !== '#') { const v = HTML_ENT[n.toLowerCase()]; return v == null ? all : v; }
+  const c = /^#x/i.test(n) ? parseInt(n.slice(2), 16) : Number(n.slice(1));
+  return c > 32 && c <= 0x10ffff && !(c >= 0x7f && c <= 0xa0) ? String.fromCodePoint(c) : ' ';
+}
 function htmlToText(html) {
   return String(html || '')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<(?:br|\/li|\/p|\/div|\/h[1-6]|\/tr|\/td|\/th|\/section)\b[^>]*>/gi, '\n') // 블록 경계 → 줄바꿈(문장 분리 보존)
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&#\d+;/g, ' ')
+    .replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, decodeEnt)
     .replace(/[ \t\f\v\r]+/g, ' ')
     .replace(/ *\n[ \n]*/g, '\n').trim();
 }
@@ -1822,7 +1829,8 @@ async function findHomepage(nm, corp, hpHints) {
   const W = { 사업자번호: 4, 지역등록: 4, 대표번호: 4, 공장등록부: 3, 채용사이트: 3, 상호: 3, 대표자: 3, 주소: 2, 도메인: 2, 제목: 2, 지역: 1, 업종: 1 };
   const scored = await Promise.all(cands.map(async (c) => {
     // https/http · www 변형을 시도(국내 중소사 홈페이지는 http·www 전용이 흔함)
-    let got = await fetchPageSmart(c.url);
+    // 답이 없는 후보 하나 때문에 전체가 「찾는 중」에 머물지 않게 40초에서 끊는다
+    let got = await Promise.race([fetchPageSmart(c.url), new Promise((r) => setTimeout(() => r({ html: '', url: c.url, err: '응답 없음' }), 40000))]);
     // 루트가 프레임셋/스플래시라 내용이 빈약하면 검색결과가 가리킨 실제 내용 페이지도 시도
     if (c.origLink && c.origLink !== c.url) {
       const thin = !got.html || htmlToText(got.html).replace(/\s/g, '').length < 200;
@@ -6323,6 +6331,43 @@ function renderHiring(h) {
   return box;
 }
 
+// ── 사용자가 정한 홈페이지 주소 ──
+// 자동으로 찾은 주소가 모호하거나 틀렸을 때 고르거나 넣은 주소. 업체별로 이 기기에 기억해 다음 조회에도 쓴다.
+const HP_PICK_KEY = 'vs_hp_pick';
+const hpPicks = () => { try { return JSON.parse(_ls(HP_PICK_KEY) || '{}') || {}; } catch { return {}; } };
+const hpPickId = (r) => String(((r.basic || []).find((x) => x.key === '사업자등록번호') || {}).value || '').replace(/\D/g, '') || String((r.meta || {}).vendor_name || '');
+const hpPickOf = (r) => hpPicks()[hpPickId(r)] || null;
+function hpPickSave(r, url) { const a = hpPicks(), k = hpPickId(r); if (url) a[k] = url; else delete a[k]; try { _sls(HP_PICK_KEY, JSON.stringify(a)); } catch { /* 이번 화면에만 */ } }
+function hpUrlOf(s) {
+  let u = String(s || '').trim(); if (!u) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(u) || /^[\w.-]+:\d+(\/|$)/.test(u)) u = `https://${u}`;
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) && /\.[^.\s]{2,}$/.test(x.hostname) ? x.href : null; } catch { return null; }
+}
+function hpWithPick(hp, url) {
+  const b = hp || { candidates: [] }, auto = 'auto' in b ? b.auto : b.proposed || null, host = domainOf(url);
+  const c = [b.proposed, auto, ...(b.candidates || [])].find((x) => x && domainOf(x.url) === host);
+  return { ...b, auto, proposed: { matches: [], score: 0, bodyHits: [], ...c, url, host, user: true } };
+}
+async function hpPickContact(report) {
+  const p = report._homepage && report._homepage.proposed; if (!p || !p.user || p.contact) return;
+  const g = await fetchPageSmart(p.url).catch(() => null); if (!g || !g.html) return;
+  const to = currentReport && hpPickId(currentReport) === hpPickId(report) ? currentReport : report, q = to._homepage && to._homepage.proposed;
+  if (!q || q.url !== p.url) return;
+  q.contact = extContacts(htmlToText(g.html), g.html); refreshContact(to); if (currentReport === to) saveLastReport(to);
+}
+// url을 주면 그 주소로 정하고, 비우면 자동으로 찾은 결과로 돌아간다
+function setHomepage(report, url) {
+  const S = report._siteDeep, norm = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '');
+  hpPickSave(report, url || null);
+  if (url) report._homepage = hpWithPick(report._homepage === undefined ? { wait: true, candidates: [] } : report._homepage, url);
+  else if (report._homepage) { const { auto, ...rest } = report._homepage; report._homepage = { ...rest, proposed: auto || null }; }
+  const p = report._homepage && report._homepage.proposed, t = p ? p.url : null, root = t && !/\//.test(norm(t));
+  const same = S && S.data && !S.loading && t && (norm(S.base) === norm(t) || (root && domainOf(S.base) === domainOf(t)));
+  if (!same && report._runDeep && (t || !url)) report._runDeep(t || undefined, !url);
+  refreshContact(report); if (currentReport === report) saveLastReport(report);
+  hpPickContact(report);
+}
+
 // 홈페이지 추적 결과를 박스에 렌더 (검색중 → 결과 교체)
 function renderHomepageInto(box, hp) {
   const chip = (m) => `<span class="hp-m">${ic('check')}${esc(m)}</span>`;
@@ -9195,7 +9240,7 @@ function render(report, opts = {}) {
     // 심층분석 결과를 그린 뒤, 수동 주소 입력 UI에 이벤트를 다시 연결(innerHTML 교체로 리스너가 날아감)
     const paintDeep = (state, step) => {
       const bar = step && sdBox.querySelector('.sd-ocr');
-      if (bar) { bar.outerHTML = ocrBlockHtml(state); return; }   // 진행 표시만 바꾼다 — 읽던 탭이 처음으로 돌아가지 않게
+      if (bar) { bar.outerHTML = ocrBlockHtml(state); const say = document.querySelector('[data-hp-ocr]'); if (say) say.textContent = state.ocrBusy || ''; return; }   // 진행 표시만 바꾼다 — 읽던 탭이 처음으로 돌아가지 않게
       const tab = (sdBox.querySelector('.sd-tab.on') || { dataset: {} }).dataset.tab;
       renderSiteDeepInto(sdBox, state);
       // 탭 전환(인증/설비/생산CAPA/기타) — innerHTML 교체 후 매번 다시 연결
@@ -9228,20 +9273,22 @@ function render(report, opts = {}) {
       const submit = () => {
         let u = inp.value.trim();
         if (!u) { inp.focus(); return; }
-        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;      // 스킴 생략 허용
-        try { new URL(u); } catch { inp.setCustomValidity('주소 형식을 확인하세요'); inp.reportValidity(); return; }
-        runDeep(u);
+        u = hpUrlOf(u);      // 스킴 생략 허용
+        if (!u) { inp.setCustomValidity('주소 형식을 확인하세요'); inp.reportValidity(); return; }
+        setHomepage(report, u);
       };
       go.addEventListener('click', submit);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
     };
     // url 인자를 주면 그 주소로, 없으면 추적된 홈페이지로 분석
     Object.defineProperty(report, '_paintDeep', { configurable: true, writable: true, value: paintDeep });
+    Object.defineProperty(report, '_runDeep', { configurable: true, writable: true, value: (u, auto) => runDeep(u, auto) });
     const runDeep = (url, auto) => {
       const L = { loading: true, _live: true };
       Object.defineProperty(L, '_live', { enumerable: false, value: true });
       report._siteDeep = L;
       paintDeep(L);
+      if (typeof sheetSync === 'function') sheetSync(report, ['hp']);
       // 확정 사이트 우선. 확정 실패라도 최고점 후보(2점 이상)가 있으면 그걸로라도 분석한다
       // — "홈페이지 미확보"로 아무것도 못 보여주는 것보다 낫고, 출처는 화면에 그대로 표시된다.
       const hp = report._homepage;
@@ -9259,7 +9306,8 @@ function render(report, opts = {}) {
       }
       siteDeepAnalyze(report.meta.vendor_name, hpUrl, seeds, { noLlm: !!auto })
         .then((state) => {
-          const to = sdOwner(report, L), st = reconcileDeep(state, to);   // 공식 API와 대조해 모순을 표시
+          const to = sdOwner(report, L); if (to._siteDeep !== L) return;   // 그 사이 다른 주소로 다시 돌렸으면 버린다
+          const st = reconcileDeep(state, to);   // 공식 API와 대조해 모순을 표시
           to._siteDeep = st;
           sdDone(to, st);
           // 설비·인증 그림이 있거나 본문이 적은(이미지 위주·SPA) 사이트는 이미지 글자 읽기를 바로 이어서 돌린다.
@@ -9269,9 +9317,9 @@ function render(report, opts = {}) {
           const save = navigator.connection && navigator.connection.saveData, wide = window.matchMedia('(min-width: 768px)').matches;
           if (C.length && !st.ocr && !st.ocrBusy && !save && (thin || (wide && C.some((c) => c.score >= 4)))) setTimeout(() => { const b = document.querySelector('.sdbox .sd-ocr-run'); if (b && currentReport && currentReport._siteDeep === st) b.click(); }, 300);
         })
-        .catch((e) => { const to = sdOwner(report, L), st = { err: e && e.message ? e.message : String(e), base: hpUrl }; to._siteDeep = st; sdLive(to, st); });
+        .catch((e) => { const to = sdOwner(report, L), st = { err: e && e.message ? e.message : String(e), base: hpUrl }; if (to._siteDeep !== L) return; to._siteDeep = st; sdLive(to, st); if (typeof sheetSync === 'function') sheetSync(to, ['hp']); });
     };
-    if (report._homepage !== undefined) {
+    if (report._homepage !== undefined && !(report._homepage && report._homepage.wait)) {
       renderHomepageInto(hpBox, report._homepage);
     } else {
       hpBox.innerHTML = '<h4>홈페이지 추적 <span>검색 중…</span></h4>';
@@ -9286,8 +9334,8 @@ function render(report, opts = {}) {
           hints) });
       }
       report._hpP
-        .then((hp) => { report._homepage = hp || null; if (hpBox.isConnected) renderHomepageInto(hpBox, report._homepage); refreshContact(report); if (currentReport === report) saveLastReport(report); })
-        .catch(() => { report._homepage = null; if (hpBox.isConnected) renderHomepageInto(hpBox, null); refreshContact(report); if (currentReport === report) saveLastReport(report); });
+        .then((hp) => { const u = hpPickOf(report), was = report._homepage && report._homepage.proposed; report._homepage = u ? hpWithPick(hp, u) : hp || null; if (u && was && was.url === u && was.contact) report._homepage.proposed.contact = was.contact; hpPickContact(report); if (hpBox.isConnected) renderHomepageInto(hpBox, report._homepage); refreshContact(report); if (currentReport === report) saveLastReport(report); })
+        .catch(() => { const u = hpPickOf(report); report._homepage = u ? hpWithPick(null, u) : null; hpPickContact(report); if (hpBox.isConnected) renderHomepageInto(hpBox, null); refreshContact(report); if (currentReport === report) saveLastReport(report); });
     }
     // 🔬 홈페이지 심층분석 — 버튼 실행(비용/시간 소요). 결과 캐시.
     const sdBox = el('div', 'sdbox');
@@ -9320,9 +9368,8 @@ function render(report, opts = {}) {
       const go = man.querySelector('.sd-go'); const inp = man.querySelector('.sd-url');
       const submit = () => {
         let u = inp.value.trim(); if (!u) { inp.focus(); return; }
-        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-        try { new URL(u); } catch { return; }
-        runDeep(u);
+        u = hpUrlOf(u); if (!u) return;
+        setHomepage(report, u);
       };
       go.addEventListener('click', submit);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });

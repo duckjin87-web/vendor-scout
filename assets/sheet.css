@@ -159,6 +159,11 @@
 .sh-nw.co li > a, .sh .sh-nw.co li > p { grid-column: 4 / -1; } .sh-nw a b { color: var(--sh-brd); white-space: nowrap; }
 
 /* 옮겨 온 칸(홈페이지 분석 · 자료 상태) */
+.sh-hpp { margin: 14px 0 4px; } .sh .sh-hpp > .sh-hl, .sh .sh-hpc section > .sh-hl { padding: 6px 10px; margin-bottom: 8px; }
+.sh-hpf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; } .sh-hpf label { color: var(--sh-sub); }
+.sh-hpf input { font: inherit; font-size: 16px; flex: 1 1 200px; max-width: 420px; min-height: 36px; padding: 3px 10px; border: 1px solid var(--sh-inp); border-radius: 6px; background: var(--panel); color: var(--text); }
+.sh .sh-hpc { margin-top: 14px; display: grid; gap: 18px; } .sh-hpc section > * + .sh-kv { border-top: 0; } .sh-hpc section > h3 + .sh-kv { border-top: 1px solid var(--sh-brd); }
+.sh-hpc .sh-tb { width: 100%; }
 .sh .hpbox, .sh .sdbox, .sh .srcstat { border: 0; border-radius: 0; padding: 0; margin: 0 0 16px; background: none; box-shadow: none; }
 .sh .srcstat > summary { display: none; }
 

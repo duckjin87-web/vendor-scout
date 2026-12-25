@@ -928,9 +928,9 @@ const mkLoad = (bust) => fetch(`data/growth/makers.json?v=${BUILD}-${bust || new
   .then((d) => { mkState.data = d; mkState.err = null; return d; });
 
 // ── 대시보드 탭 ── 급성장 신호 / 제조업 명단 변동. 리포트가 열리면 탭과 두 패널 모두 숨긴다.
-const DASH_TABS = [{ id: 'growth', label: '급성장 신호' }, { id: 'makers', label: '제조업 등록 현황' }, { id: 'dmap', label: '업체 지도' }];
-let dashTab = (() => { try { return localStorage.getItem('vs_dash_tab') || 'growth'; } catch { return 'growth'; } })();
-if (!DASH_TABS.some((t) => t.id === dashTab)) dashTab = 'growth';
+const DASH_TABS = [{ id: 'makers', label: '제조업 등록 현황' }, { id: 'dmap', label: '업체 지도' }, { id: 'growth', label: '급성장 신호' }];
+let dashTab = (() => { try { return localStorage.getItem('vs_dash_tab') || 'makers'; } catch { return 'makers'; } })();
+if (!DASH_TABS.some((t) => t.id === dashTab)) dashTab = 'makers';
 function dashTabsPaint() {
   const nav = document.getElementById('dashTabs'); if (!nav) return;
   const sub = {};          // 탭에는 이름만(숫자 없이)
