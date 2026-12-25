@@ -558,8 +558,8 @@ function mountGrowth() {
   if (!box) return;
   const paint = () => {
     // 그래프 칸 너비 = 패널 안쪽 너비 − 그래프 상자 여백
-    growthState.cw = Math.max(280, Math.round(box.clientWidth - 64));
-    const tip = box.querySelector('.gr-tip'); box.innerHTML = grHtml(growthState); if (tip) box.appendChild(tip);
+    growthState.cw = dashCw(box, Math.max(280, Math.round(box.clientWidth - 64)));
+    const tip = box.querySelector('.gr-tip'); box.innerHTML = grHtml(growthState); dashSheet(box, 'growth'); if (tip) box.appendChild(tip);
     growthState.anim = false;
   };
   growthState.repaint = () => { if (growthState.data) paint(); };
@@ -899,7 +899,7 @@ function mountMakers() {
   const box = document.getElementById('makers');
   if (!box) return;
   // 목록 등장 애니메이션은 보기·조건을 바꿨을 때만 — 진행 상황 갱신마다 다시 움직이면 산만하다
-  const paint = () => { if (box.clientWidth) mkState.cw = Math.max(280, Math.round(box.clientWidth - 40)); box.innerHTML = mkHtml(mkState); mkState.anim = false; };
+  const paint = () => { if (box.clientWidth) mkState.cw = dashCw(box, Math.max(280, Math.round(box.clientWidth - 40))); box.innerHTML = mkHtml(mkState); dashSheet(box, 'makers'); mkState.anim = false; };
   mkState.repaint = paint;
   if (!mkState.live) { mkState.live = mkLiveRestore(); if (mkState.live && mkState.live.added.length) mkState.view = 'add'; }
   let lastW = 0, rt = null;
@@ -926,7 +926,7 @@ const mkLoad = (bust) => fetch(`data/growth/makers.json?v=${BUILD}-${bust || new
   .then((d) => { mkState.data = d; mkState.err = null; return d; });
 
 // ── 대시보드 탭 ── 급성장 신호 / 제조업 명단 변동. 리포트가 열리면 탭과 두 패널 모두 숨긴다.
-const DASH_TABS = [{ id: 'growth', label: '급성장 신호' }, { id: 'makers', label: '제조업 등록 현황' }];
+const DASH_TABS = [{ id: 'growth', label: '급성장 신호' }, { id: 'makers', label: '제조업 등록 현황' }, { id: 'dmap', label: '업체 지도' }];
 let dashTab = (() => { try { return localStorage.getItem('vs_dash_tab') || 'growth'; } catch { return 'growth'; } })();
 if (!DASH_TABS.some((t) => t.id === dashTab)) dashTab = 'growth';
 function dashTabsPaint() {
@@ -943,7 +943,8 @@ function dashSync() {
   DASH_TABS.forEach((t) => { const el = document.getElementById(t.id); if (el) el.hidden = open || dashTab !== t.id; });
 }
 function mountDash() {
-  mountGrowth(); mountMakers();
+  mountGrowth(); mountMakers(); dmMount();
+  if (dashTab === 'dmap') dmShow();
   const nav = document.getElementById('dashTabs');
   if (nav) {
     dashTabsPaint();
@@ -955,6 +956,7 @@ function mountDash() {
       if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
       if (dashTab === 'growth' && growthState.repaint) growthState.repaint();
       if (dashTab === 'makers' && mkState.repaint) mkState.repaint();
+      if (dashTab === 'dmap') dmShow();
     });
   }
   const rep = document.getElementById('report');
