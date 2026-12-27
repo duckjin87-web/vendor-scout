@@ -602,7 +602,7 @@ const grLoad = (bust) => {
   fetch(`data/growth/jobs.json?v=${v}`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => { growthState.jobs = j; if (growthState.repaint) growthState.repaint(); }).catch(() => {});
   return fetch(`data/growth/latest.json?v=${v}`, { cache: 'no-cache' })
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-    .then((d) => { growthState.data = d; return d; });
+    .then((d) => { growthState.data = d; if (typeof SH !== 'undefined' && SH) sheetSync(SH.R, ['top']); return d; });   // 리포트가 먼저 그려졌으면 인원 규모 막대를 채운다
 };
 
 // 「최신 자료 확인」 — 프록시가 GitHub Actions 집계를 돌리고, 끝나면 새 집계를 다시 읽는다.

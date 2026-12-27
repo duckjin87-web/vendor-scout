@@ -77,6 +77,21 @@
 .sh-kv dt { color: var(--sh-sub); font-weight: 400; }
 .sh-kv .s3 { grid-column: 1 / -1; }
 @container (max-width: 959px) { .sh-kv .s2 { grid-column: 1 / -1; } }
+/* 인원 규모 막대 */
+.sh-sc { display: grid; gap: 8px; max-width: 760px; }
+.sh-sc > div { display: grid; grid-template-columns: 96px minmax(0, 1fr) 76px; gap: 0 10px; align-items: center; }
+.sh-sc span { color: var(--sh-sub); white-space: nowrap; } .sh-sc b { font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sh-sc i { display: block; height: 14px; background: var(--sh-br1); overflow: hidden; }
+.sh-sc s { display: block; height: 100%; background: var(--sh-sub); transform-origin: 0 50%; animation: shGrow .9s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms) both; }
+.sh-sc .me s { background: var(--sh-br); } .sh-sc .me b { color: var(--sh-brd); }
+.sh-sc .rk i { height: 4px; overflow: visible; } .sh-sc .rk s { position: relative; background: none; animation-name: shSlide; }
+.sh-sc .rk s::after { content: ""; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--sh-br); }
+@container (max-width: 520px) { .sh-sc > div { grid-template-columns: 92px minmax(0, 1fr) 66px; } }
+.sh .sh-scn { font-size: 13px; margin-top: 8px; }
+@keyframes shGrow { from { transform: scaleX(0); } }
+@keyframes shSlide { from { width: 0; } }
+@media (prefers-reduced-motion: reduce) { .sh-sc s { animation: none; } }
+@media print { .sh-sc s { animation: none; } .sh-sc i, .sh-sc s { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 .sh-kv > .sh-hl { padding-inline: 8px; margin-inline: -8px; }
 .sh-mu { color: var(--sh-sub); }
 .sh-nt { display: none; color: var(--sh-sub); font-size: 13px; white-space: normal; font-weight: 400; }

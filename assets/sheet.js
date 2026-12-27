@@ -154,8 +154,6 @@ const SH_ROWS = {
       const v = tone === 'ok' || tone === 'good' ? shSt(val) : tone === 'na' ? shMu(esc(val)) : k === '제조업 등록' || k === '사업자 상태' || k === '회수·판매중지' || k === '공장등록' ? shSt(val, 'wv') : `<b>${esc(val)}</b>`;
       rows.push({ k: k === '재직자수' ? (/국민연금|참고/.test(s) ? '재직 인원' : '제조 인원') : k, v: v + (s ? ` ${shMu(esc(s))}` : ''), hl });
     });
-    const I = industryRef(R);
-    if (I) rows.push({ k: '업계 중앙값', v: `${shN(I.med)}명${I.rank ? ` ${shMu(`${esc(I.rank.sido)} 안 상위 ${I.rank.top}%`)}` : ''}`, n: `국민연금 ${String(I.ym || '').replace('-', '.')}, 화장품 제조업 허가 사업장 ${I.n.toLocaleString()}곳의 가입자 수 가운데 값` });
     const L = M.lookup || {}, D = R._diff, P = [];
     if (D && (D.rows.length || D.added.length || D.gone.length)) {
       const when = new Date(D.prevAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -167,7 +165,7 @@ const SH_ROWS = {
     const basis = L.prevBz ? `허가 명단의 번호(${L.prevBz.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3')})는 지금 ${L.prevNm || '다른 법인'} 번호` : L.why && L.why !== '입력한 이름과 같음' ? L.why : '';
     if (basis || (L.alts && L.alts.length)) P.push(['조회 기준', `${esc(basis || L.basis || '금융위 법인 기준')}${L.alts && L.alts.length ? `. 비슷한 이름 ${L.alts.map((a) => `<button type="button" class="vd-alt sh-lk" data-alt="${esc(a)}">${esc(a)}</button>`).join(', ')}` : ''}`, L.basis]);
     return { s: '공식 자료 기준 판정', h: `<div class="sh-gd g-${esc(g)}"><button type="button" class="sh-gA" data-sh-act="why" aria-haspopup="dialog" title="판단 기준 보기"><strong>${g === 'D' ? '보류' : esc(g)}</strong><b>${esc(V.label)}</b></button><div class="sh-say"><b>${esc(say)}</b><span>${second}</span></div></div>`
-      + shKv(rows) + shPts(P) + (typeof bfOneLine === 'function' && M.live ? shNtp(bfOneLine(R, Q)) : '') };
+      + shKv(rows) + shScale(R) + shPts(P) + (typeof bfOneLine === 'function' && M.live ? shNtp(bfOneLine(R, Q)) : '') };
   },
 
   check(R, C) {
@@ -460,6 +458,21 @@ function shItem(id, x, co) {
 }
 const shList = (id, A, k, co) => { const c = SH.ui.cat[id], R = c && A.some((x) => x.c === c) ? A.filter((x) => x.c === c) : A; return shMore(id, R, k, (a) => `<ul class="sh-nw${co ? ' co' : ''}">${a.map((x) => shItem(id, x, co)).join('')}</ul>`); };
 const shChips = (id, A) => { const n = {}; A.forEach((x) => { n[x.c] = (n[x.c] || 0) + 1; }); const on = SH.ui.cat[id]; return Object.keys(n).length < 2 ? '' : `<div class="sh-fl"><button type="button" data-sh-cat="${id}|" aria-pressed="${!n[on]}">전체 ${A.length}</button>${Object.entries(n).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<button type="button" data-sh-cat="${esc(`${id}|${k}`)}" aria-pressed="${on === k}">${esc(k)} ${v}</button>`).join('')}</div>`; };
+
+// 규모 비교 — 이 업체와 업계 중앙값을 같은 눈금의 막대로, 시·도 안 순위는 왼쪽(하위)에서 오른쪽(1위)으로 가는 점으로.
+// 국민연금 집계에 이 업체가 없으면 제조 인원으로 견준다. 늦은 자료로 줄을 다시 그려도 움직임은 이어진다(지난 시간만큼 당겨 시작)
+function shScale(R) {
+  const I = industryRef(R); if (!I) return '';
+  const f = (R.capacity || []).find((x) => x.key === '제조소 추정 근무 인원'), m = String((f && f.value) || '').match(/^\s*([\d,]+)(?:\s*~\s*([\d,]+))?/);
+  const W = (R.meta || {}).workforce || {}, own = I.mine || (W.npsBasis === 'confirmed' ? W.nps : 0), nps = own > 0, me = nps ? own : m ? Number((m[2] || m[1]).replace(/,/g, '')) : null, max = Math.max(me || 0, I.med);
+  if (!SH.barT) SH.barT = Date.now();
+  const gone = Math.min(5000, Date.now() - SH.barT); let i = 0;
+  const row = (c, l, t, v) => `<div class="${c}" style="--d:${i++ * 140 - gone}ms"><span>${esc(l)}</span><i>${t}</i><b>${v}</b></div>`, bar = (v) => `<s style="width:${Math.max(0.6, (v / max) * 100).toFixed(1)}%"></s>`;
+  const x = me ? me / I.med : 0, say = !me ? '' : x >= 1.95 ? `중앙값의 ${x >= 10 ? shN(Math.round(x)) : Math.round(x * 10) / 10}배` : x > 1.05 ? `중앙값보다 ${Math.round((x - 1) * 100)}% 많음` : x < 0.95 ? `중앙값보다 ${Math.round((1 - x) * 100)}% 적음` : '중앙값과 비슷함';
+  return `<div>${shH3('인원 규모', say)}<div class="sh-sc">${me ? row('me', '이 업체', bar(me), `${shN(me)}명`) : ''}${row('', '업계 중앙값', bar(I.med), `${shN(I.med)}명`)}`
+    + (I.rank ? row('rk', `${I.rank.sido} ${shN(I.rank.n)}곳 중`, `<s style="width:${100 - I.rank.top}%"></s>`, `상위 ${I.rank.top}%`) : '') + '</div>'
+    + `<p class="sh-mu sh-scn">${nps || !me ? '국민연금 가입자' : '이 업체는 제조 인원, 중앙값은 국민연금 가입자'} 기준${nps && m && me > Number((m[2] || m[1]).replace(/,/g, '')) * 1.1 ? '(본사 등 제조 외 인원 포함)' : ''}, 화장품 제조업 허가 사업장 ${shN(I.n)}곳 (${esc(String(I.ym || '').replace('-', '.'))})</p></div>`;
+}
 
 // ── 그리기 ──
 function shPaintRow(id) {
