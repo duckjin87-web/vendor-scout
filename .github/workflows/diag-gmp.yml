@@ -32,6 +32,8 @@ jobs:
           n(`페이지 수집: ${all.length}건 / totalCount ${total} · 항목 이름 ${Object.keys(all[0] || {}).join(',')}`);
           const names = new Set(all.map((r) => JSON.stringify(Object.values(r).filter((v) => typeof v === 'string' && /[가-힣]/.test(v)).slice(0, 2))));
           n(`고유 업체·주소 조합 ${names.size}`);
+          { const g = {}; all.forEach((r) => { const k = String(r.BIZRNO || '').replace(/\D/g, '') || r.ENTP_NAME; (g[k] || (g[k] = [])).push(r); }); const m = Object.entries(g).filter(([, a]) => a.length > 1);
+            n(`회사(사업자번호) ${Object.keys(g).length}곳 · 두 줄 이상 ${m.length}곳 :: ${m.map(([k, a]) => `${a[0].ENTP_NAME} ${k} ${a.length}줄[${a.map((x) => x.MFTR_ADDR || '주소 없음').join(' / ')}]`).join(' ‖ ')}`); }
           for (const kw of process.env.KW.split('|')) {
             const hit = all.filter((r) => JSON.stringify(r).includes(kw));
             n(`[${kw}] ${hit.length}건 :: ${hit.slice(0, 12).map((r) => JSON.stringify(r)).join(' ‖ ').slice(0, 3000)}`);
