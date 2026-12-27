@@ -1153,6 +1153,10 @@ function mountReportTabs(root, report, actions, areaEl) {
   if (hasTrend) panes.news = pane('news', 'tabpane trpane');
   let n = actions.nextSibling;
   while (n) { const nx = n.nextSibling; panes.report.appendChild(n); n = nx; }
+  // 업체명 줄 — 탭 줄이 위에 붙으면 그 위에 나타난다(자리를 차지하지 않아 본문이 밀리지 않는다)
+  const rn = el('div', 'rname'); rn.setAttribute('aria-hidden', 'true');
+  rn.innerHTML = `<b>${esc((report.meta && report.meta.vendor_name) || '')}</b>`;
+  root.appendChild(rn);
   root.appendChild(bar);
   // 경로·인쇄·공유 버튼은 탭 줄 오른쪽에 — 따로 한 줄을 차지하지 않게
   actions.classList.add('in-tabs');
@@ -1180,7 +1184,7 @@ function mountReportTabs(root, report, actions, areaEl) {
       const ti = (id) => tabs.findIndex((t) => t.id === id);
       p.style.setProperty('--pane-dx', `${ti(tab) > ti(prev) ? 28 : -28}px`);
       const topH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 0;
-      const lim = topH + bar.offsetHeight;
+      const lim = topH + RN_H + bar.offsetHeight;
       const pt = p.getBoundingClientRect().top;
       if (pt < lim) window.scrollTo({ top: Math.max(0, window.scrollY + pt - lim), behavior: 'auto' });
       void p.offsetWidth; p.classList.add('enter');
@@ -1219,7 +1223,7 @@ function readGuide(bar, pane) {
   dots.className = 'rg-dots'; dots.setAttribute('aria-label', '리포트 단락 바로가기');
   dots.innerHTML = secs.map((x, i) => `<button type="button" data-i="${i}" data-l="${esc(x.label)}" aria-label="${esc(x.label)}로 이동"></button>`).join('');
   document.body.appendChild(dots);
-  const topH = () => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 0) + bar.offsetHeight;
+  const topH = () => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 0) + RN_H + bar.offsetHeight;
   dots.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const n = secs[Number(b.dataset.i)].node;

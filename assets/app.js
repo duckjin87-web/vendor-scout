@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 298;
+const BUILD = 299;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -1493,7 +1493,7 @@ async function siteDeepHeuristic(name, hpUrl, seeds) {
     company_name: name || null, business_type, product_categories, production_items,
     quality_certifications, production_sites, equipment, rnd_centers, export_markets,
     hq_address: addrM ? addrM[1].trim() : null, phone: phoneM ? phoneM[1] : null, notable,
-    keywords: keywords.length ? keywords : null, equipment_inferred, tabs, termSrc, termPages,
+    keywords: keywords.length ? keywords : null, equipment_inferred, tabs, termSrc, termPages, founded: foundFromPages(g.pageTexts, name),
   };
   const any = Object.entries(data).some(([k, v]) => k !== 'company_name' && v != null && (!Array.isArray(v) || v.length));
   return {
@@ -2175,7 +2175,7 @@ async function bldAreaLookup(addr, opts = {}) {
     // 지식산업센터 등 — 면적이 건물 전체다. 일반/집합 구분은 regstrGbCdNm(예전엔 표제부 종류를 잘못 봤다)
     collective: rawT.concat(rawR).some((x) => /집합/.test(`${x.regstrGbCdNm || ''}`)) || titles.some((x) => /지식산업센터|아파트형/.test(`${x.purpose} ${x.etc}`)),
     firstApr: aprs[0] || null,
-    bldgs: titles.slice(0, 40),
+    bldgs: titles.filter((x, i) => i < 40 || WW_RE.test(`${x.name} ${x.dong} ${x.purpose} ${x.etc}`)),   // 폐수처리 동은 40동을 넘어도 남긴다
     src: recap ? '총괄표제부+표제부' : '표제부',
   };
 }
@@ -5455,6 +5455,62 @@ async function airRetry(report) {
   } catch { /* 여전히 실패 — 버튼이 다시 살아난다 */ }
 }
 
+// ── 최초 설립 ──
+// 금융위 설립일은 「지금 법인」의 등기일이다. 법인 분할·전환을 거친 회사는 실제 업력보다 늦게 나온다
+// (한국콜마: 1990년 설립, 2012년 법인 분할). 홈페이지 연혁의 설립 문구에서 가장 이른 해를 찾는다.
+// 연구소·계열사 설립이 섞이지 않게, 이 회사 이름(또는 회사·법인)이 「설립」 바로 앞에 있을 때만 받는다.
+function foundFromPages(pages, name) {
+  const core = stripCorp(name || '').replace(/\s/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const Y = '(19[3-9]\\d|20[0-2]\\d)', MD = '\\s*(?:년도?|[.\\-/])?\\s*(?:(1[0-2]|0?[1-9])\\s*(?:월|[.\\-/])?\\s*(?:[0-3]?\\d\\s*일?)?)?', CO = '(?:주식회사|\\(주\\)|㈜)?';
+  const SELF = core ? `${CO}\\s*${core}\\s*${CO}` : '회사', VB = '(?:법인\\s*)?(?:설립|창립|창업)(?!\\s*(?:인가|허가|된|한|하|자))';
+  const strong = [new RegExp(`${Y}${MD}[\\s:·,|\\-–]*(?:${SELF}|회사|당사|주식회사)?\\s*${VB}`, 'g'),
+    new RegExp(`(?:설립|창립)\\s*(?:일자|연도|년도|연월일|일)\\s*[:：|]?\\s*${Y}${MD}`, 'g')];
+  if (core) strong.push(new RegExp(`${SELF}\\s*(?:은|는|이|가)\\s*${Y}${MD}\\s*에?\\s*(?:설립|창립|창업)`, 'g'));
+  const now = new Date().getFullYear(), hit = (res) => {
+    let best = null;
+    (pages || []).forEach((pg) => res.forEach((re) => { for (const m of String(pg.t || '').matchAll(re)) {
+      const y = Number(m[1]), mo = m[2] ? String(m[2]).padStart(2, '0') : '';
+      if (y <= now && (!best || y < best.y || (y === best.y && mo && !best.m))) best = { y, m: mo, ev: m[0].replace(/\s+/g, ' ').trim().slice(0, 60), page: pg.u };
+    } }));
+    return best;
+  };
+  const f = hit(strong) || hit([new RegExp(`\\bsince\\s*${Y}()`, 'gi')]);
+  if (!f) return null;
+  // 법인이 갈라지거나 바뀐 해 — 등기 설립일이 늦은 까닭이 된다
+  for (const pg of pages) { const m = String(pg.t || '').match(new RegExp(`${Y}(?:(?!${Y})[\\s\\S]){0,160}?(법인\\s*분할|인적\\s*분할|물적\\s*분할|분할\\s*신설|법인\\s*전환)`)); if (m) { f.re = { y: Number(m[1]), why: m[m.length - 1].replace(/\s+/g, ' ') }; break; } }
+  return f;
+}
+// 제조소 주소에 남은 가장 이른 시설 기록 — 공장 문을 연 때의 어림. 앞서 있던 업체의 기록일 수 있다
+const roadNo = (a) => { const m = String(a || '').match(/([가-힣A-Za-z0-9·]+(?:로|길))\s*(\d+(?:-\d+)?)(?!\d)/); return m ? `${m[1]}${m[2]}` : ''; };
+function siteStart(R, addr) {
+  const M = (R && R.meta) || {}, k = roadNo(addr), L = []; if (!k) return null;
+  const add = (d, w) => { const m = String(d || '').match(/^((?:19|20)\d{2})-?(\d{2})/); if (m) L.push({ d: `${m[1]}-${m[2]}`, w }); };
+  (((M.air || {}).rows) || []).filter((r) => roadNo(r.addr) === k).forEach((r) => add(r.permit, '배출시설 허가'));
+  const B = M.bld || {}; (B.parts && B.parts.length ? B.parts : [B]).filter((p) => p && !p.collective && roadNo(p.road || p.queried) === k).forEach((p) => add(p.firstApr, '건물 사용승인'));
+  if (!L.length) (((M.workforce || {}).sites) || []).filter((r) => roadNo(r.addr) === k).forEach((r) => add(r.est, '보험 성립'));
+  return L.sort((a, b) => a.d.localeCompare(b.d))[0] || null;
+}
+function foundedOf(R) {
+  const f = ((R && R.basic) || []).find((x) => x.key === '설립일 / 등록일' && x.value), off = f ? String(f.value) : '', oy = Number(off.slice(0, 4)) || null;
+  const w = ((((R && R._siteDeep) || {}).data) || {}).founded;
+  if (w && w.y && (!oy || w.y < oy)) return { y: w.y, d: w.m ? `${w.y}-${w.m}` : `${w.y}`, home: true, page: w.page, ev: w.ev, off, why: w.re && w.re.y === oy ? w.re.why : '' };
+  if (!oy) return null;
+  const e = ((((R.meta || {}).mfds_sites) || []).map((x) => siteStart(R, x.addr)).filter(Boolean).map((x) => Number(x.d.slice(0, 4))).sort((a, b) => a - b))[0];
+  return { y: oy, d: off, home: false, off, early: e && e < oy ? e : null };
+}
+// ── 폐수처리 시설 ── 세척수가 나오는 제조 공정이 있다는 근거. 지자체 등재, 건축물대장의 폐수처리 건물, 홈페이지 표기 순으로 본다
+const WW_RE = /폐수/;
+function wwEvidence(R) {
+  const M = (R && R.meta) || {}, W = M.water_ev, L = [];
+  if (W && W.rows && W.rows.length) { const c = W.rows[0], co = /화장품|세제|계면활성/.test(c.kind || ''); L.push({ t: 'reg', co, tx: `폐수배출시설 등재${c.kind ? `, ${c.kind}` : ''}` }); }
+  const b = (((M.bld || {}).bldgs) || []).filter((x) => WW_RE.test(`${x.name || ''} ${x.dong || ''} ${x.purpose || ''} ${x.etc || ''}`));
+  if (b.length && !(M.bld || {}).collective) L.push({ t: 'bld', co: true, tx: `건축물대장 폐수처리 건물 ${b.length}동` });
+  const D = ((R && R._siteDeep) || {}).data, h = ((D && D.tabs && D.tabs.equipTerms) || []).flatMap((g) => g.terms || []).filter((t) => WW_RE.test(t));
+  if (h.length) L.push({ t: 'home', co: false, tx: `홈페이지 표기, ${h[0]}` });
+  if (!L.length) return null;
+  return { list: L, sure: L.some((x) => x.t !== 'home' && x.co), tx: L.map((x) => x.tx).join(' / ') };
+}
+
 // ── 제조 여부 근거 ──
 // 허가·CGMP는 「만들 수 있다」는 자격이고, 배출시설·보험 인력·공장등록 업종은 「거기서 돌린다」는 흔적이다.
 // 흩어져 있던 근거를 한 표로 모은다. st: run(가동 흔적) · sup(뒷받침) · lic(자격) · no(반대 신호) · na(자료 없음)
@@ -5488,6 +5544,9 @@ function mfgEvidence(R) {
   const W = M.water_ev;
   if (W && W.rows.length) { const c = W.rows[0]; add(/화장품|세제|계면활성/.test(c.kind) ? 'run' : 'sup', '폐수 배출시설', `등재, ${c.kind || '업종 미상'}`, '세척수가 나오는 생산 공정이 있다고 지자체에 등록된 자리입니다.'); }
   else if (W) add('na', '폐수 배출시설', W.covered ? '등재 없음' : '이 지역은 자료 없음', W.covered ? '폐수를 위탁 처리하거나 양이 적으면 올라가지 않습니다.' : `공개한 시군구가 ${W.instN}곳뿐이라 판단할 수 없습니다.`);
+  { const w = wwEvidence(R), b = w && w.list.find((x) => x.t === 'bld'), h = w && w.list.find((x) => x.t === 'home');
+    if (b) add('sup', '폐수처리 건물', b.tx.replace('건축물대장 ', ''), '건축물대장에 폐수처리 시설이 올라 있습니다. 세척수가 나오는 제조 공정을 둔 공장으로 볼 수 있습니다.');
+    else if (h) add('sup', '폐수처리 설비', h.tx, '업체가 스스로 적은 내용이라 현장에서 실물을 확인해야 합니다.'); }
   // 보험 업종·인원
   const S = ((M.workforce || {}).sites || []).filter((x) => x.atSite), c1 = S.filter((x) => x.cosm), cnt = (L) => L.reduce((a, x) => a + (x.cnt || 0), 0);
   if (c1.length && cnt(c1)) add('run', '산재보험 업종과 인원', `화장품 제조, ${cnt(c1).toLocaleString()}명`, '제조소 주소에서 화장품 제조 업종으로 보험료를 내는 직원이 있습니다.');
@@ -6934,7 +6993,8 @@ function bizEvents(report) {
   const ev = [];
   const push = (d, label, kind, extra) => { if (d && !ev.some((e) => e.d === d && e.label === label)) ev.push({ d, label, kind, ...(extra || {}) }); };
   push(dOf(bv('제조업 등록')), '제조업 허가', 'lic');
-  push(dOf(bv('설립일 / 등록일')), '법인 설립', 'corp');
+  { const F = foundedOf(report); if (F && F.home) push(F.d.length > 4 ? F.d : `${F.y}-01`, '최초 설립', 'site', { dl: F.d, why: `홈페이지 연혁: ${F.ev}` });
+    push(dOf(bv('설립일 / 등록일')), F && F.home ? `지금 법인 설립${F.why ? ` (${F.why})` : ''}` : '법인 설립', 'corp'); }
   push(dOf(bv('사업자등록 시점')), '사업자등록(웹)', 'corp');
   push(dOf(bv('책임판매업 등록')), '책임판매업', 'sale');
   const W = M.workforce;
@@ -7224,7 +7284,7 @@ function printSummary(report) {
   sec.setAttribute('aria-hidden', 'true');
   sec.innerHTML = `<div class="ps-lbl">업체 연혁 · 사전검증 요약 · 종합판정 ${Q.grade === 'D' ? '검토불가' : esc(Q.grade)}</div>`
     + `<h1 class="ps-h">${esc(head)}</h1>`
-    + `<p class="ps-sub">${[bv('제조업 등록') ? `제조업 허가 ${esc((bv('제조업 등록').match(/(19|20)\d{2}/) || [''])[0])}` : '', bv('설립일 / 등록일') ? `법인 설립 ${esc(bv('설립일 / 등록일').slice(0, 4))}` : '', W && W.mfgSiteN ? `제조소 ${W.mfgSiteN}곳` : '', bv('사업자등록번호') ? `사업자 ${esc(bv('사업자등록번호'))}` : ''].filter(Boolean).join(' · ')}</p>`
+    + `<p class="ps-sub">${[bv('제조업 등록') ? `제조업 허가 ${esc((bv('제조업 등록').match(/(19|20)\d{2}/) || [''])[0])}` : '', ((F) => (!F ? '' : F.home ? `설립 ${F.y}${F.off ? ` (지금 법인 ${esc(F.off.slice(0, 4))})` : ''}` : `법인 설립 ${F.y}`))(foundedOf(report)), W && W.mfgSiteN ? `제조소 ${W.mfgSiteN}곳` : '', bv('사업자등록번호') ? `사업자 ${esc(bv('사업자등록번호'))}` : ''].filter(Boolean).join(' · ')}</p>`
     + (ev.length >= 2 ? `<div class="ps-tl">${timelineSvg(ev, 680)}</div>` : '')
     + `<div class="ps-charts">`
     + (revSvg ? `<div><h4>매출 (억 원)${hs.some((x) => x.src === 'ext') ? ' <small>· *는 외부 사이트 값</small>' : ''}</h4>${revSvg}</div>` : '')
@@ -9148,7 +9208,7 @@ function render(report, opts = {}) {
     const em = (report.capacity || []).find((x) => x.key === '제조소 추정 근무 인원' && x.value); if (em) pv.push(`인원 ${String(em.value).split('·')[0].trim()}`); }
   const bizF = [...(report.basic || []), ...(report.finance || [])], prodF = report.capacity || [];
   const gapOf = (a) => a.filter((x) => x.data_gap || x.value == null).length;
-  const pvBiz = [pv.find((x) => /^매출/.test(x)), (() => { const e = (report.basic || []).find((x) => x.key === '설립일 / 등록일' && x.value); return e ? `설립 ${String(e.value).slice(0, 4)}` : ''; })()].filter(Boolean);
+  const pvBiz = [pv.find((x) => /^매출/.test(x)), (() => { const F = foundedOf(report); return F ? `설립 ${F.y}` : ''; })()].filter(Boolean);
   const pvProd = [pv.find((x) => /^인원/.test(x)), m.bld && m.bld.arch && !m.bld.unit ? `공장 ${Math.round(m.bld.arch / 3.305785).toLocaleString()}평` : ''].filter(Boolean);
   const subOf = (pvs, arr) => `${pvs.length ? `<b class="rsec-pv">${esc(pvs.join(' · '))}</b> · ` : ''}항목 ${arr.length - gapOf(arr)}개 확인${gapOf(arr) ? ` · 공백 ${gapOf(arr)}` : ''}`;
   root.appendChild(foldSec('core', '기업 · 재무', subOf(pvBiz, bizF), core));
@@ -9772,16 +9832,18 @@ function lookup(name, bno) {
 }
 
 // 고정 머리줄 높이 → 리포트 탭 줄이 그 바로 아래에 붙도록(--topbar-h). 탭 줄이 붙으면 그림자를 준다.
+const RN_H = 36;   // 스크롤할 때 탭 줄 위에 붙는 업체명 줄 높이(styles.css의 --rn-h와 같은 값)
 function trackStickyBars() {
   const tb = document.querySelector('.topbar');
   const setH = () => document.documentElement.style.setProperty('--topbar-h', `${tb ? tb.offsetHeight : 0}px`);
   setH();
   if (tb && window.ResizeObserver) new ResizeObserver(setH).observe(tb);
   const onScroll = () => {
-    const bar = document.querySelector('.rtabs');
+    const bar = document.querySelector('#report .rtabs');
     if (!bar) return;
-    const topH = tb ? tb.offsetHeight : 0;
-    bar.classList.toggle('stuck', bar.getBoundingClientRect().top <= topH + 0.5 && window.scrollY > 0);
+    const topH = (tb ? tb.offsetHeight : 0) + RN_H, rn = document.querySelector('.rname');
+    const on = bar.getBoundingClientRect().top <= topH + 0.5 && window.scrollY > 0;
+    bar.classList.toggle('stuck', on); if (rn) rn.classList.toggle('on', on);
   };
   window.addEventListener('scroll', onScroll, { passive: true });
   onScroll();

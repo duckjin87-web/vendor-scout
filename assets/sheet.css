@@ -47,7 +47,7 @@
 .sh { background: var(--panel); border-top: 3px solid var(--sh-br); margin: 0 0 20px; }
 .sh-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); border-bottom: 1px solid var(--sh-brd); }
 .sh-c1 { background: var(--sh-br1); padding: 14px 12px; }
-.sh-c1 > div { position: sticky; top: calc(var(--topbar-h, 61px) + 62px); }
+.sh-c1 > div { position: sticky; top: calc(var(--topbar-h, 61px) + var(--rn-h, 0px) + 62px); }
 .sh h2 { font-size: 16px; line-height: 1.35; font-weight: 700; color: var(--sh-brd); letter-spacing: 0; }
 .sh-c1 p { font-size: 13px; margin-top: 3px; }
 .sh-c2 { padding: 14px 16px 16px; container-type: inline-size; }

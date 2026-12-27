@@ -220,7 +220,7 @@ function printSheetHtml(report) {
     + `<p class="ps-v"><b>${esc(V.label)}</b> — ${esc(Q.why)}</p><p class="ps-one">${esc(bfOneLine(report, Q))}</p></div>`
     + `<div class="ps-meta">사전검증 리포트<br>조회 ${esc(ymd)}<br>사업자 ${esc(v(B, '사업자등록번호') || '—')}</div></header>`
     + `<div class="ps-grid">`
-    + box('기업 · 재무', [row('대표자', v(B, '대표자')), row('설립', v(B, '설립일 / 등록일')), row('사업자 상태', v(B, '사업자 상태')),
+    + box('기업 · 재무', [row('대표자', v(B, '대표자')), row('설립', ((F) => (F ? F.d : ''))(foundedOf(report)), ((F) => (F && F.home && F.off ? `지금 법인 ${F.off}` : ''))(foundedOf(report))), row('사업자 상태', v(B, '사업자 상태')),
       row('본점', v(B, '본점주소')),
       row('매출', rev ? `${rev.v}억 원 (${rev.year})` : '', rev && rev.ext ? `외부 사이트 ${rev.host}` : rev ? '공시' : ''),
       row('부채비율', fh && fh.debtRatio != null ? (fh.equity <= 0 ? '자본잠식' : `${fh.debtRatio}%`) : '', fh && fh.year ? `${fh.year}년` : ''),
@@ -294,7 +294,7 @@ function printBriefA(report) {
       : Bd ? ['공장 연면적', `${PY(Bd.tot)}평`, `${N(Bd.tot)}㎡ · 건축 ${PY(Bd.arch)}평`] : ['공장 면적', '—', '건축물대장 미확인'],
   ];
   const info = [['상호', name], ['대표자', bv('대표자')], ['사업자등록번호', bv('사업자등록번호')], ['사업자 상태', bv('사업자 상태')],
-    ['설립일', bv('설립일 / 등록일')], ['본점 주소', bv('본점주소')], ['제조업 허가', bv('제조업 등록')], ['책임판매업', bv('책임판매업 등록')], ['CGMP', String(cv('CGMP 적합업소') || bv('CGMP 적합업소') || '미등재').split(' · ')[0]],
+    ['설립일', ((F) => (!F ? '' : F.home && F.off ? `${F.d} (지금 법인 ${F.off})` : F.d))(foundedOf(report))], ['본점 주소', bv('본점주소')], ['제조업 허가', bv('제조업 등록')], ['책임판매업', bv('책임판매업 등록')], ['CGMP', String(cv('CGMP 적합업소') || bv('CGMP 적합업소') || '미등재').split(' · ')[0]],
     ['공장 연락처', cv('공장 연락처')], ['방문 거리', cv('방문 이동거리')],
     ['용도지역', (() => { const Z = m.geo && m.geo.site && m.geo.site.uses && typeof sgZone === 'function' ? sgZone(m.geo.site.uses) : null; return Z ? `${Z.zone || ''}${Z.park ? ` · ${Z.park}` : ''}` : ''; })()]].filter((r) => r[1]);
   const sites = (bv('공장/제조소 소재지') || '').split('\n').filter(Boolean).slice(0, 5);

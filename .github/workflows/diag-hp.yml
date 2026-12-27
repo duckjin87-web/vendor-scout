@@ -53,6 +53,7 @@ jobs:
           const run = await page.evaluate(() => !!(currentReport._siteDeep && currentReport._siteDeep.ocr)) ? null : await page.$('.sd-ocr-run');
           if (run) { await run.evaluate((e) => e.click()); await until('OCR', () => { const s = currentReport._siteDeep; return s && (s.ocr || s.ocrErr) && !s.ocrBusy; }, 150000); n('OCR 후 ' + await deep()); }
           n('연락처칸 ' + await page.evaluate(() => [...document.querySelectorAll('[data-vd-contact]')].map((e) => e.innerText).join('|')));
+          n('설립·폐수 ' + await page.evaluate(() => JSON.stringify({ f: typeof foundedOf === 'function' && foundedOf(currentReport), w: typeof wwEvidence === 'function' && wwEvidence(currentReport), we: currentReport.meta.water_ev, st: (currentReport.meta.mfds_sites || []).map((x) => [x.addr, siteStart(currentReport, x.addr)]) })));
           n('인증서 ' + await page.evaluate(() => JSON.stringify(((currentReport._siteDeep || {}).data || {}).certDocs || [])));
           n('제조근거 ' + await page.evaluate(() => { const m = typeof mfgEvidence === 'function' ? mfgEvidence(currentReport) : null; return m ? `${m.label} / ` + m.list.map((x) => `${x.st}:${x.k}=${x.v}`).join(' ; ') : '없음'; }));
           await page.evaluate(() => { const b = document.querySelector('[data-sh-more="hp"][data-sh-flip="1"]'); if (b) b.click(); }); await page.waitForTimeout(600);

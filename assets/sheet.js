@@ -149,6 +149,7 @@ const SH_ROWS = {
         if (last && last !== off) rows.push({ k: `${last.year} 매출`, v: esc(shEok(last.revenue)) + shTag('외부 표기'), n: `${last.host || '외부 사이트'} 표기로 공시가 아닙니다` });
         return;
       }
+      if (k === '설립') { const F = foundedOf(R); if (F) { rows.push({ k: '설립', v: `<b>${F.y}</b>${F.home && F.off ? ` ${shMu(`지금 법인 ${esc(F.off.slice(0, 4))}`)}` : ''}`, n: F.home ? `홈페이지 연혁 기준: ${F.ev}` : '금융위 등기 기준, 지금 법인의 설립일' }); return; } }
       const hl = tone === 'bad' || tone === 'warn';
       const v = tone === 'ok' || tone === 'good' ? shSt(val) : tone === 'na' ? shMu(esc(val)) : k === '제조업 등록' || k === '사업자 상태' || k === '회수·판매중지' || k === '공장등록' ? shSt(val, 'wv') : `<b>${esc(val)}</b>`;
       rows.push({ k: k === '재직자수' ? (/국민연금|참고/.test(s) ? '재직 인원' : '제조 인원') : k, v: v + (s ? ` ${shMu(esc(s))}` : ''), hl });
@@ -178,6 +179,11 @@ const SH_ROWS = {
   lic(R, C) {
     const M = R.meta || {}, sites = shSites(R), skip = new Set(sites.length ? ['공장/제조소 소재지'] : []);
     const rows = [...C.basic.filter((f) => !skip.has(f.key)), ...C.capacity.filter((f) => f.key === '사업장 주소 (연금기준)' || (f.key === '실제 공장 소재지 (선정)' && !shGap(f)))].map(shField);
+    // 설립 — 홈페이지 연혁이 등기보다 이르면 최초 설립과 지금 법인을 나눠 적는다
+    { const F = foundedOf(R), i = rows.findIndex((r) => r.k === '설립일');
+      if (F && F.home) { const top = { k: '최초 설립', v: `<b>${esc(F.d)}</b> ${F.page ? `<a href="${esc(F.page)}" target="_blank" rel="noopener">홈페이지 연혁</a>` : shMu('홈페이지')}`, n: F.ev };
+        if (i >= 0) rows.splice(i, 1, top, ...(F.off ? [{ ...rows[i], k: '지금 법인 설립', v: `${rows[i].v}${F.why ? ` ${shMu(esc(F.why))}` : ''}` }] : [])); else rows.push(top); }
+      else if (F && F.early && i >= 0) rows[i] = { ...rows[i], v: `${rows[i].v} ${shMu(`공장 시설 기록은 ${F.early}년부터`)}` }; }
     const rec = Array.isArray(R.recalls) ? R.recalls : [];
     if (M.live) rows.splice(Math.min(5, rows.length), 0, { k: '회수·판매중지', v: rec.length ? shSt(`${rec.length}건`, 'wv') : '없음', hl: !!rec.length });
     const cross = ((R.cross_diag || {}).items || []).filter((x) => x.status !== 'na');
@@ -186,14 +192,14 @@ const SH_ROWS = {
       ...flags.map((f) => ({ c: 'sh-hl', r: [esc(String(f.type || '').replace(/^웹 위험 신호 · /, '웹 위험, ')), '확인 필요', `${f.link ? `<a href="${esc(f.link)}" target="_blank" rel="noopener">` : ''}${esc(shFact(String(f.detail || '').replace(/ 근거: https?:\/\/\S+/, '')))}${f.link ? '</a>' : ''}${shNt(f.detail)}`] }))];
     const air = ((M.air || {}).rows || []).filter((x) => x.atSite), wf = ((M.workforce || {}).sites || []);
     const at = (a, L) => L.filter((x) => shRoad(x.addr) === shRoad(a));
-    const ST = sites.map((x, i) => { const A = at(x.addr, air).find((a) => !a.isClosed) || at(x.addr, air)[0], W = at(x.addr, wf)[0]; return [`${i + 1}`, `${esc(shAddr(x.addr))}${M.site && shRoad(M.site.addr) === shRoad(x.addr) ? ` ${shMu('방문 기준')}` : ''}`, A ? esc(A.isClosed ? '폐업' : A.kind || '신고') : '', W && W.cnt != null ? `${shN(W.cnt)}명` : '']; });
+    const ST = sites.map((x, i) => { const A = at(x.addr, air).find((a) => !a.isClosed) || at(x.addr, air)[0], W = at(x.addr, wf)[0]; return [`${i + 1}`, `${esc(shAddr(x.addr))}${M.site && shRoad(M.site.addr) === shRoad(x.addr) ? ` ${shMu('방문 기준')}` : ''}`, A ? esc(A.isClosed ? '폐업' : A.kind || '신고') : '', W && W.cnt != null ? `${shN(W.cnt)}명` : '', ((s) => (s ? `${s.d} ${shMu(s.w)}` : shMu('기록 없음')))(siteStart(R, x.addr))]; });
     const ev = bizEvents(R), Y = {};
     ev.slice().sort((a, b) => a.d.localeCompare(b.d)).forEach((e) => { (Y[e.d.slice(0, 4)] || (Y[e.d.slice(0, 4)] = [])).push(e); });
     const hist = ev.length ? shH3('연혁', `${ev.length}건`) + `<ol class="sh-pg">${Object.keys(Y).map((y) => `<li><b>${y}</b>${Y[y].map((e) => `<div class="${/risk|recall|warn/.test(e.kind) ? 'wv' : e.kind === 'good' || e.kind === 'news' ? 'good' : ''}"${e.why ? ` title="${esc(e.why)}"` : ''}>${esc(e.label)}</div>`).join('')}</li>`).join('')}</ol>` + ev.filter((e) => e.why).map((e) => shNtp(`${e.d} ${e.label}: ${e.why}`)).join('') : '';
     const RC = rec.length ? `<div id="vcRecall2">${shH3('회수·판매중지', `${rec.length}건`)}${shTb([['일자'], ['제품', 'w'], ['사유', 'w']], rec.slice(0, 8).map((x) => ({ c: 'sh-hl', r: [esc(x.date || ''), esc(x.product || ''), esc(x.reason || '')] })))}</div>` : '';
     const bad = T.some((t) => t.c) || rec.length || (M.live && !/^등록/.test(String(C.val('제조업 등록') || '')));
     if (!rows.length && !T.length) return null;
-    return { s: bad ? shSt('확인 필요', 'wv') : shSt('이상 없음'), h: shKv(rows) + RC + shG2(T.length ? shH3('판정 근거') + shTb([['항목'], ['결과'], ['내용', 'w']], T) : '', ST.length ? shH3('제조소', `${ST.length}곳`) + shTb([['번호'], ['주소', 'w'], ['배출시설'], ['보험 인원', 'n']], ST) : '') + shBox(hist) };
+    return { s: bad ? shSt('확인 필요', 'wv') : shSt('이상 없음'), h: shKv(rows) + RC + shG2(T.length ? shH3('판정 근거') + shTb([['항목'], ['결과'], ['내용', 'w']], T) : '', ST.length ? shH3('제조소', `${ST.length}곳`) + shTb([['번호'], ['주소', 'w'], ['배출시설'], ['보험 인원', 'n'], ['가장 이른 시설 기록']], ST) + shNtp('배출시설 허가와 건물 사용승인 가운데 이른 날이며, 둘 다 없으면 보험 성립일입니다. 앞서 있던 업체의 기록일 수 있습니다.') : '') + shBox(hist) };
   },
 
   prod(R, C) {
@@ -206,6 +212,8 @@ const SH_ROWS = {
     if (air.length) rows.push({ k: '신고 생산품', v: esc(air.slice(0, 2).join(', ')), n: '대기 배출시설 인허가에 적은 주생산품' });
     const caps = [...((deep.tabs && Array.isArray(deep.tabs.capa) ? deep.tabs.capa : [])), ...((deep.equipment_inferred && deep.equipment_inferred.capacities) || [])].map((x) => (typeof x === 'string' ? x : x.label || x.text || x.value || '')).filter(Boolean);
     if (caps.length) rows.push({ k: '생산능력', v: esc([...new Set(caps)].slice(0, 3).join(', ')) + shTag('홈페이지') });
+    // 폐수처리 시설이 확인되면 제조 가능 예상으로 — 등재·건축물대장이 근거일 때만 확정 표시를 준다
+    { const w = wwEvidence(R); if (w) { const i = rows.findIndex((r) => r.k === '자체 제조'); rows.splice(i < 0 ? 0 : i + 1, 0, { k: '폐수처리 시설', v: `${shSt(w.sure ? '제조 가능 예상' : '현장 확인', w.sure ? '' : 'wv')} ${shMu(`근거: ${esc(w.tx)}`)}`, n: '제품과 설비를 씻는 물이 나오는 공정이 있다는 근거' }); } }
     // 제품군 — 보고·신고로 확인된 것만 표로. 홈페이지 표기뿐인 것은 확인된 것이 하나도 없을 때만 한 줄로 적는다
     const PL = productLines(R), list = PL ? PL.list : [], sure = list.filter((x) => x.tier !== 'guess'), gs = list.filter((x) => x.tier === 'guess');
     const evTx = (x) => Object.entries(x.ev).filter(([, e]) => e.tier !== 'guess'), ex = (x) => { const E = evTx(x); return [...new Set(E.filter(([k]) => k !== '기능성 종류').flatMap(([, e]) => e.ex))].slice(0, 2).map((t) => t.slice(0, 22)).join(', ') || E.map(([k]) => k).join(', '); };
@@ -473,7 +481,7 @@ let _shRaf = 0;
 // 늦게 온 자료(홈페이지·심층분석·확인 체크)로 값이 바뀐 줄만 다시 그린다
 function sheetSync(report, ids) {
   if (!SH || SH.R !== report || !SH.root.isConnected) return;
-  SH.want = new Set([...(SH.want || []), ...(ids || ['top', 'check', 'prod', 'hp', 'src'])]);
+  SH.want = new Set([...(SH.want || []), ...(ids || ['top', 'check', 'lic', 'prod', 'hp', 'src'])]);
   if (_shRaf) return;
   _shRaf = requestAnimationFrame(() => { _shRaf = 0; const w = SH.want; SH.want = null; if (SH.root.isConnected) w.forEach(shPaintRow); });
 }

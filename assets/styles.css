@@ -1164,9 +1164,17 @@ a.vch-link:hover b { text-decoration-thickness: 2px; }
 }
 :root[data-theme="dark"] { --pin-reg: #6ea0ff; --pin-new: #f0a050; --pin-new-bg: #3a2610; --pin-new-ink: #f5c28a; --pin-unk: #6b7482; --nb-ink: #e6e9ee; }
 
+/* 스크롤할 때 탭 줄 위에 붙는 업체명 */
+:root { --rn-h: 36px; }
+.rname { position: sticky; top: var(--topbar-h, 61px); height: 0; z-index: 9; }
+.rname b { position: absolute; left: 0; right: 0; top: 0; height: var(--rn-h); line-height: var(--rn-h); padding: 0 16px; background: #1a56cc; color: #fff; font-size: 15px; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; visibility: hidden; }
+.rname.on b { visibility: visible; }
+@media print { .rname { display: none; } }
+
 /* 리포트 탭 */
 /* 스크롤해도 탭 줄은 상단(고정 머리줄 바로 아래)에 붙어 있는다. --topbar-h는 app.js가 실제 높이로 맞춘다 */
-.rtabs { display: flex; gap: 22px; margin: 4px 0 16px; border-bottom: 1px solid var(--rule); position: sticky; top: var(--topbar-h, 61px); z-index: 9;
+.rtabs { display: flex; gap: 22px; margin: 4px 0 16px; border-bottom: 1px solid var(--rule); position: sticky; top: calc(var(--topbar-h, 61px) + var(--rn-h)); z-index: 9;
   background: var(--bg); overflow-x: auto; scrollbar-width: none; }
 .rtabs::-webkit-scrollbar { display: none; }
 .rtabs.stuck { box-shadow: 0 6px 10px -8px rgba(0, 0, 0, .25); }
