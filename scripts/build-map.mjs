@@ -75,6 +75,7 @@ async function main() {
   const P = M.find((x) => x.t === 'proj'), sgg = M.filter((x) => x.t === 'sgg'), idx = new Map(sgg.map((x, k) => [`${x.s}|${x.n}`, k]));
   const S = read('signals.json'), score = new Map(((S && S.rows) || []).map((r) => [r.id, r.score]));
   const SL = read('signals-ledger.json'), gmp = (SL && SL.gmp && SL.gmp.seen) || {};
+  const inGmp = (bz) => { const g = gmp[bz]; return !!g && (!g.l || g.l === SL.gmp.at); };   // 명단에서 빠진 곳은 뺀다
   const N = read('latest.json'), nps = new Map(), T = N ? N.months.length - 1 : 0;
   ((N && N.rows) || []).filter((r) => !r.temp).forEach((r) => new Set([nk(r.nm), nk(r.mfdsName)].filter(Boolean)).forEach((k) => {
     const key = `${r.bz6}|${k}`, o = nps.get(key) || [null, null];
@@ -92,10 +93,10 @@ async function main() {
       if (x < b[0] - 3 || x > b[2] + 3 || y < b[1] - 3 || y > b[3] + 3) { far.push(`${r.n} ${addr(r)}`); x = y = null; }
     }
     const p = nps.get(`${String(r.bz).slice(0, 6)}|${nk(r.n)}`) || [null, null];
-    return [id, r.n, addr(r).split(/\s+/).slice(1).join(' '), a, r.p || '', score.get(id) || 0, gmp[r.bz] ? 1 : 0, p[0], p[0] != null && p[1] != null ? p[0] - p[1] : null, r.bz || '', x, y];
+    return [id, r.n, addr(r).split(/\s+/).slice(1).join(' '), a, r.p || '', score.get(id) || 0, inGmp(r.bz) ? 1 : 0, p[0], p[0] != null && p[1] != null ? p[0] - p[1] : null, r.bz || '', x, y];
   }).filter(Boolean);
   const loc = rows.filter((r) => r[10] != null).length;
-  const doc = { at: L.at || today, npsYm: N ? N.ym : null, scoreAt: S ? S.at : null, total: rows.length, located: loc };
+  const doc = { at: L.at || today, npsYm: N ? N.ym : null, scoreAt: S ? S.at : null, total: rows.length, located: loc, gmpN: (SL && SL.gmp && SL.gmp.n) || null, gmpCo: (SL && SL.gmp && SL.gmp.co) || null };
   fs.writeFileSync(path.join(OUT, 'map-firms.json'), `[\n${[doc, ...rows].map((r) => JSON.stringify(r)).join(',\n')}\n]\n`);
   if (lost.length) console.log('시·군·구를 못 정한 주소', lost.slice(0, 10));
   if (far.length) console.log('좌표가 구역 밖', far.length, far.slice(0, 5));

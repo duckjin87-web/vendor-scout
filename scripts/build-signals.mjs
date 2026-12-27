@@ -175,7 +175,9 @@ export async function main() {
     const list = await gmpList();
     if (!S.gmp) S.gmp = { base: today, seen: {} };
     list.forEach((g) => { const k = g.bz || g.k; if (k && !S.gmp.seen[k]) S.gmp.seen[k] = { f: today, n: g.n, k: g.k }; });
-    S.gmp.n = list.length; S.gmp.at = today;
+    // l = 마지막으로 명단에 있던 날(명단에서 빠진 곳을 가려낸다), co = 회사 수(명단은 제조소마다 한 줄이라 줄 수보다 적다)
+    const cur = new Set(list.map((g) => g.bz || g.k).filter(Boolean)); cur.forEach((k) => { S.gmp.seen[k].l = today; });
+    S.gmp.n = list.length; S.gmp.co = cur.size; S.gmp.at = today;
     log(`CGMP ${list.length}곳 (기준일 ${S.gmp.base})`);
   } catch (e) { err('gmp', e); }
 

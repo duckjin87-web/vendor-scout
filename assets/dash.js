@@ -318,7 +318,7 @@ function dmHead() {
   const one = sido && dmAreas().length === 1, back = !sido ? '' : deep && sgg ? [2, `${sgg} 전체로`] : sgg && !one ? [1, `${sido} 전체로`] : [0, '전국으로'];
   dmQ('.dm-cr').innerHTML = !sido ? '<b>전국</b><span class="dm-hint">지역을 누르거나 확대하면 안쪽이 열립니다</span>'
     : `<button type="button" class="dm-bk" data-dm-up="${back[0]}">${ic('chev-l')}${esc(back[1])}</button><span class="dm-path"><button type="button" data-dm-up="0">전국</button><i>›</i>${sgg && !one ? `<button type="button" data-dm-up="1">${esc(sido)}</button><i>›</i>` : ''}${deep && sgg ? `<button type="button" data-dm-up="2">${esc(sgg)}</button><i>›</i><b>확대한 곳</b>` : `<b>${esc(sgg || sido)}</b>`}</span>`;
-  dmQ('.dm-src').textContent = `출처: 식약처 화장품 제조업 허가 명단(${meta.at}) · 국민연금 ${grYm(meta.npsYm)} · 급성장 점수 ${meta.scoreAt}. 업체 수는 허가 주소로 셉니다. 점은 번지까지 위치가 확인된 ${dmN(meta.located)}곳만 찍으며 나머지는 매일 모아 채웁니다. 허가 주소는 실제 생산 공장과 다를 수 있습니다. 경계는 통계청 2018년 자료라 인천의 서해구·검단구, 제물포구·영종구는 합쳐서 셉니다.${vw === 1 ? ` 인원 증감은 국민연금 가입 인원이 확인된 ${dmN(dmSt.R.filter((r) => r[DM.CUR] != null).length)}곳만 더한 값이며, 화장품 외 사업 인원이 섞인 회사도 있습니다.` : ''}`;
+  dmQ('.dm-src').textContent = `${!vw && f === 3 && meta.gmpN && meta.gmpCo ? `CGMP: 식약처 명단 ${meta.gmpN}건은 한 회사가 제조소마다 따로 올라 있어 회사로는 ${meta.gmpCo}곳입니다. 지도는 그 회사의 제조업 허가를 세므로 숫자가 다릅니다. ` : ''}출처: 식약처 화장품 제조업 허가 명단(${meta.at}) · 국민연금 ${grYm(meta.npsYm)} · 급성장 점수 ${meta.scoreAt}. 업체 수는 허가 주소로 셉니다. 점은 번지까지 위치가 확인된 ${dmN(meta.located)}곳만 찍으며 나머지는 매일 모아 채웁니다. 허가 주소는 실제 생산 공장과 다를 수 있습니다. 경계는 통계청 2018년 자료라 인천의 서해구·검단구, 제물포구·영종구는 합쳐서 셉니다.${vw === 1 ? ` 인원 증감은 국민연금 가입 인원이 확인된 ${dmN(dmSt.R.filter((r) => r[DM.CUR] != null).length)}곳만 더한 값이며, 화장품 외 사업 인원이 섞인 회사도 있습니다.` : ''}`;
 }
 const dmAll = () => { dmHead(); dmMap(); dmList(); };
 function dmGo() {

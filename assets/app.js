@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 300;
+const BUILD = 301;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -9024,7 +9024,8 @@ function render(report, opts = {}) {
   // 조회 진행 화면에서 넘어올 때만 결과가 살짝 커지며 나타난다(확대 전환) — 늦게 온 자료로 다시 그릴 때는 그대로
   const fromLoading = !!root.querySelector('[data-ld-prog]');
   root.innerHTML = '';
-  root.classList.remove('hidden');
+  // 대시보드를 보는 동안 늦은 자료가 와도 화면을 빼앗지 않는다(가려 둔 채 새로 그린다)
+  if (!(opts.stay && root.classList.contains('hidden'))) { root.classList.remove('hidden'); if (navNow()) navMark('rep'); if (typeof dashSync === 'function') dashSync(); }   // 대시보드를 먼저 접어야 이동할 위치가 맞는다
   if (fromLoading) { root.classList.remove('rp-in'); void root.offsetWidth; root.classList.add('rp-in'); }
 
   const m = report.meta;
@@ -9045,6 +9046,13 @@ function render(report, opts = {}) {
     sb.querySelector('[data-sv-back]').addEventListener('click', () => svOpenList());
     sb.querySelector('[data-sv-relook]').addEventListener('click', () => { const q = $('#q'); if (q) q.value = m.vendor_name; const bz = $('#bno'); if (bz) bz.value = ''; lookup(m.vendor_name, ''); });
     root.appendChild(sb);
+  }
+
+  // 조회 이력에서 연 지난 날의 결과 — 언제 조회한 것인지와 다시 조회 단추
+  if (opts.histAt && !report._savedAt && new Date(opts.histAt).toDateString() !== new Date().toDateString()) {
+    const hb = el('div', 'sv-banner', `<span>${esc(hsWhen(opts.histAt))}에 조회한 결과입니다.</span><button type="button" class="nb-btn sm dark">지금 다시 조회</button>`);
+    hb.querySelector('button').addEventListener('click', () => { $('#q').value = m.vendor_name; lookup(m.vendor_name, ''); });
+    root.appendChild(hb);
   }
 
   // 제외된 소스는 필드/블록/집계에서 모두 숨김
@@ -9519,7 +9527,7 @@ function hookLateReport(report) {
       });
     }
     const y = window.scrollY;
-    render(fin, { noScroll: true });
+    render(fin, { noScroll: true, stay: true });
     window.scrollTo(0, y);
   });
 }
@@ -9554,7 +9562,7 @@ function pushRecent(q) {
 // ── 마지막 조회 리포트 유지 (새로고침·탭 복귀·재방문 시 복원, 새 조회 전까지 표시) ──
 const LAST_KEY = 'vs_last_report';
 function saveLastReport(report) {
-  try { if (report && report.meta) _sls(LAST_KEY, JSON.stringify(report)); } catch { /* 용량초과 등 무시 */ }
+  try { if (report && report.meta) { const j = JSON.stringify(report); _sls(LAST_KEY, j); hsSave(report, j); } } catch { /* 용량초과 등 무시 */ }
 }
 function loadLastReport() {
   try {
@@ -9570,16 +9578,92 @@ function loadLastReport() {
     return r;
   } catch { return null; }
 }
+// ── 조회 이력 ── 조회가 끝난 리포트를 최근 10곳까지 이 브라우저에 둔다. 대시보드를 보고 와도, 다른 업체를
+// 조회한 뒤에도 다시 조회하지 않고 바로 연다. 사용자가 골라 담는 「저장업체」와는 다른 저장소다.
+const HS = { DB: 'vs_hist', ST: 'reports', MAX: 10 };
+let _hsDbP = null, _hsList = [], _hsQ = '', _hsT = 0, _hsWait = null;
+function hsReq(mode, fn) {
+  if (!_hsDbP) {
+    _hsDbP = new Promise((res, rej) => {
+      if (!window.indexedDB) { rej(new Error('IndexedDB 없음')); return; }
+      const r = indexedDB.open(HS.DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(HS.ST, { keyPath: 'key' });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    _hsDbP.catch(() => { _hsDbP = null; });
+  }
+  return _hsDbP.then((db) => new Promise((res, rej) => { const tx = db.transaction(HS.ST, mode), q = fn(tx.objectStore(HS.ST)); tx.oncomplete = () => res(q ? q.result : undefined); tx.onerror = tx.onabort = () => rej(tx.error); }));
+}
+const hsMeta = ({ key, name, at, seen, q }) => ({ key, name, at, seen, q });
+const hsLoad = () => hsReq('readonly', (st) => st.getAll()).then((a) => {
+  const w = _hsWait; _hsList = (a || []).map(hsMeta).sort((x, y) => y.seen - x.seen);
+  if (w) { const o = _hsList.find((x) => x.key === w.key); if (o && !w.q) w.q = o.q; _hsList = [hsMeta(w), ..._hsList.filter((x) => x.key !== w.key)]; }   // 읽는 사이에 복원된 리포트
+  renderRecent();
+}).catch(() => {});
+// 늦게 오는 자료(홈페이지 분석 등)로 자주 불리므로 잠깐 모았다가 한 번만 쓴다. 업체가 바뀌면 앞의 것을 먼저 쓴다
+function hsSave(report, json) {
+  const M = report.meta || {}; if (!M.live || !M.vendor_name) return;
+  const key = svKey(M.vendor_name), was = _hsList.find((x) => x.key === key), at = M.query_at || '';
+  if (was && String(was.at) > String(at)) return;                 // 저장업체에서 연 옛 결과가 새 결과를 덮지 않게
+  const rec = { key, name: M.vendor_name, at, seen: was && _hsWait && _hsWait.key === key ? was.seen : Date.now(), q: _hsQ || (was && was.q) || '', json };
+  if (_hsWait && _hsWait.key !== key) hsFlush();
+  _hsWait = rec; _hsList = [hsMeta(rec), ..._hsList.filter((x) => x.key !== key)]; renderRecent();
+  clearTimeout(_hsT); _hsT = setTimeout(hsFlush, 700);
+}
+function hsFlush() {
+  clearTimeout(_hsT); const rec = _hsWait; _hsWait = null; if (!rec) return;
+  const old = _hsList.slice(HS.MAX); _hsList = _hsList.slice(0, HS.MAX);
+  hsReq('readwrite', (st) => { old.forEach((x) => st.delete(x.key)); return st.put(rec); }).catch(() => {});
+}
+// 이력에서 열기 — 방금 보던 리포트는 화면에 그대로 있으니 다시 그리지 않고 펼친다
+async function hsOpen(key) {
+  const cur = currentReport && currentReport.meta && svKey(currentReport.meta.vendor_name) === key;
+  if (cur && showReport()) return;
+  const wait = _hsWait && _hsWait.key === key ? _hsWait : null, rec = wait || await hsReq('readonly', (st) => st.get(key)).catch(() => null);
+  let r = null; try { r = rec && JSON.parse(rec.json); } catch { /* 아래에서 다시 조회 */ }
+  if (!r) { const x = _hsList.find((y) => y.key === key); if (x) { $('#q').value = x.name; lookup(x.name); } return; }
+  $('#q').value = rec.name; const bz = $('#bno'); if (bz) bz.value = '';
+  _hsQ = rec.q || ''; render(r, { histAt: rec.at });
+}
+let _repY = 0;
+function showReport() {
+  const root = $('#report'); if (!root || !currentReport) return false;
+  if (!root.querySelector('.rtabs')) { render(currentReport, { noScroll: true }); return true; }   // 그 자리에 저장업체 목록이 열려 있었다
+  if (root.classList.contains('hidden')) { root.classList.remove('hidden'); navMark('rep'); $('#q').value = currentReport.meta.vendor_name || ''; window.scrollTo(0, _repY); renderRecent(); }
+  else root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return true;
+}
+// 브라우저 뒤로 가기 — 대시보드와 리포트를 오간다
+const navNow = () => (history.state && history.state.vs) || '';
+function navMark(v, first) { try { if (first) history.replaceState({ vs: v }, ''); else if (navNow() !== v) history.pushState({ vs: v }, ''); } catch { /* 이동 기록을 못 써도 화면은 바뀐다 */ } }
+const hsWhen = (at) => { const d = new Date(at); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return d.toDateString() === new Date().toDateString() ? `${p(d.getHours())}:${p(d.getMinutes())}` : `${d.getMonth() + 1}.${d.getDate()}`; };
 function renderRecent() {
   const box = $('#recent');
   if (!box) return;
-  const list = getRecent();
-  if (!list.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const H = _hsList.slice(0, HS.MAX), has = new Set(H.flatMap((x) => [x.key, svKey(x.q || '')])), list = getRecent().filter((q) => !has.has(svKey(q)));
+  if (!list.length && !H.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const ck = currentReport && currentReport.meta ? svKey(currentReport.meta.vendor_name) : '';
   box.classList.remove('hidden');
-  box.innerHTML = '<span class="rc-lbl">최근 검색</span>' + list.map((q) =>
-    `<button type="button" class="rc-chip" data-q="${esc(q)}">${esc(q)}</button>`).join('');
-  box.querySelectorAll('.rc-chip').forEach((c) =>
-    c.addEventListener('click', () => { $('#q').value = c.dataset.q; lookup(c.dataset.q); }));
+  box.innerHTML = (H.length ? '<span class="rc-lbl">조회한 업체</span>' + H.map((x) => `<button type="button" class="rc-chip${x.key === ck ? ' cur' : ''}" data-h="${esc(x.key)}" title="다시 조회하지 않고 그때 결과를 엽니다">${esc(x.name)}<small>${esc(hsWhen(x.at))}</small></button>`).join('')
+      + '<button type="button" class="rc-clr" data-hs-clear>이력 지우기</button>' : '')
+    + (list.length ? '<span class="rc-lbl">최근 검색</span>' + list.map((q) => `<button type="button" class="rc-chip" data-q="${esc(q)}">${esc(q)}</button>`).join('') : '');
+}
+async function hsClear() {
+  hsFlush();
+  const all = await hsReq('readonly', (st) => st.getAll()).catch(() => []), rq = _ls(RECENT_KEY);
+  await hsReq('readwrite', (st) => st.clear()).catch(() => {}); _hsList = []; _sls(RECENT_KEY, ''); renderRecent();
+  svToast('조회 이력을 지웠습니다', async () => { await hsReq('readwrite', (st) => { all.forEach((x) => st.put(x)); }); _sls(RECENT_KEY, rq); return hsLoad(); });
+}
+function mountHistory() {
+  const box = $('#recent');
+  if (box) box.addEventListener('click', (e) => {
+    const h = e.target.closest('[data-h]'); if (h) { hsOpen(h.dataset.h); return; }
+    if (e.target.closest('[data-hs-clear]')) { hsClear(); return; }
+    const c = e.target.closest('[data-q]'); if (c) { $('#q').value = c.dataset.q; lookup(c.dataset.q); }
+  });
+  window.addEventListener('popstate', () => { if (navNow() === 'rep') { const n = $('#report'); if (n && n.firstChild && n.classList.contains('hidden')) { n.classList.remove('hidden'); window.scrollTo(0, _repY); } } else if (navNow() === 'home') goHome(null, true); });
+  window.addEventListener('pagehide', hsFlush);
+  hsLoad();
 }
 
 // ── 옛 코드로 도는지 확인 ──
@@ -9772,7 +9856,7 @@ function lookup(name, bno) {
   const bzDisp = bz.length === 10 ? bz.replace(/(\d{3})(\d{2})(\d{5})/, '$1-$2-$3') : '';
   const key = nm || bzDisp;                                  // 표시·최근검색용 라벨
   if (!key) return;
-  pushRecent(key); renderRecent();
+  pushRecent(key); _hsQ = key; renderRecent(); navMark('rep');
   const db = window.VENDOR_SAMPLES || {};
   // 샘플/정적 데이터는 업체명 기준으로만 매칭(사업자번호만 있으면 실시간 조회로)
   let report = nm ? db[nm] : null;
@@ -9977,7 +10061,7 @@ async function svImport(text) {
 // 저장업체 화면 — 리포트 자리에 목록을 그린다(대시보드는 자동으로 숨는다)
 async function svOpenList() {
   const root = $('#report');
-  root.classList.remove('hidden');
+  root.classList.remove('hidden'); navMark('rep');
   root.innerHTML = '<div class="empty">저장 업체를 불러오는 중…</div>';
   let list;
   try { list = await svAll(); } catch (e) { root.innerHTML = `<div class="empty">저장 업체를 불러오지 못했습니다 — ${esc(e.message)}</div>`; return; }
@@ -10043,9 +10127,10 @@ async function svOpenList() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function goHome() {
+function goHome(e, back) {
   const root = $('#report');
-  if (root) root.classList.add('hidden');
+  if (root && !root.classList.contains('hidden')) { _repY = window.scrollY; root.classList.add('hidden'); }
+  if (!back) navMark('home');
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
   window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   const g = document.getElementById('growth');
@@ -10111,7 +10196,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     lookup(q, bz);
   });
-  renderRecent(); // 최근 검색 칩 초기 표시
+  mountHistory(); renderRecent(); // 조회한 업체·최근 검색 칩
 
   // 실행 중인 스크립트 빌드를 화면에 남긴다 — 배포했는데 브라우저가 옛 캐시를 쓰는 경우를
   // 눈으로 구분하지 못해 원인 추적이 여러 번 헛돌았다. 자기 <script src>에서 버전을 읽는다.
@@ -10135,7 +10220,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (qp.get('q') || qp.get('bno')) {
     const q0 = qp.get('q') || '', b0 = qp.get('bno') || '';
     $('#q').value = q0; const be = $('#bno'); if (be) be.value = b0;
-    history.replaceState(null, '', location.pathname);
+    history.replaceState({ vs: 'home' }, '', location.pathname);
     lookup(q0, b0);
     return;
   }
@@ -10144,6 +10229,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const last = loadLastReport();
   if (last && last.meta && last.meta.vendor_name) {
     $('#q').value = last.meta.vendor_name;
-    render(last, { noScroll: true });
-  }
+    navMark('rep', true); render(last, { noScroll: true });
+  } else navMark('home', true);
 });
