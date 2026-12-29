@@ -413,13 +413,12 @@ const SH_ROWS = {
     }
     const on = G.some((g) => g.k === ui.cat.hp) ? ui.cat.hp : null, tab = (k, t, b) => `<button type="button" data-sh-cat="hp|${esc(k)}" aria-pressed="${b}">${esc(t)}</button>`;
     const body = d ? `<div class="sh-hpc">${G.length > 1 ? `<div class="sh-fl">${tab('', '전체', !on)}${G.map((g) => tab(g.k, `${g.k} ${g.n}`, on === g.k)).join('')}</div>` : ''}`
-      + (best ? `<p class="sh-mu">아래는 ${esc(shHost(S.base))}에서 읽은 내용입니다. 이 업체가 아니면 위에서 다른 주소를 고르세요.</p>` : '')
       + G.filter((g) => !on || g.k === on).map((g) => `<section>${shH3(g.k, `${g.n}건`)}${g.h}</section>`).join('')
       + (none.length && !on && !S.ocrBusy ? `<p class="sh-mu">홈페이지에서 찾지 못한 분류: ${none.join(', ')}. 방문 때 물어볼 항목입니다.</p>` : '')
       + (!on && arr((d.keywords || []).map((k) => k.word || k)).length ? shKv([{ k: '자주 나온 낱말', v: shMu(esc((d.keywords || []).map((k) => k.word || k).slice(0, 15).join(', '))) }], 1) : '')
       + (S.ocr && (S.ocr.imgs || []).some((x) => x.text) && !on ? shMore('hpraw', S.ocr.imgs.filter((x) => x.text), 0, (a) => (a.length ? shTb(['그림', ['읽은 글자', 'w']], a.map((x) => [link(x.url, String(x.file || '그림').slice(0, 28)), esc(shPlain(x.text).slice(0, 400))])) : ''), `그림에서 읽은 글자 ${S.ocr.read}장 보기`) : '')
       + shNtp('홈페이지에 적힌 내용이라 인증서 원본, 유효기간, 적용 범위는 방문 때 확인하세요. 그림에서 읽은 글자와 번호는 틀릴 수 있습니다.') + '</div>' : '';
-    const st = p && p.user ? '직접 정한 주소' : amb ? shSt('비슷한 곳 있음', 'wv') : p ? `근거 ${(p.matches || []).length}종 일치` : wait ? '찾는 중' : cand.length ? shSt('주소 선택 필요', 'wv') : shSt('주소 입력 필요', 'wv');
+    const st = p && p.user ? '직접 정한 주소' : amb ? shSt('비슷한 곳 있음', 'wv') : p ? `근거 ${(p.matches || []).length}종 일치` : wait ? '찾는 중' : cand.length ? shSt('주소 선택 필요', 'wv') : shSt('확인된 곳 없음', 'wv');
     return { s: st, h: shKv(K) + pick + btn + body + '<div data-sh-live="hp" hidden></div>' };
   },
 
