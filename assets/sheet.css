@@ -1,6 +1,6 @@
 /* 보고서 배치(3안) — sheet.js가 body.sh-on일 때만 쓴다. ?layout=old 이면 이 파일의 규칙은 하나도 걸리지 않는다.
    색: 콜마 홈페이지의 파랑(#256DF1)을 기준으로 진한·연한 단계만 만든다. 노랑은 필수·특이사항에만 쓴다. */
-:root { --sh-br: #256df1; --sh-brd: #1550c4; --sh-br1: #edf3fe; --sh-br2: #dbe7fd; --sh-hl: #fff2a8; --sh-hl2: #fffae0; --sh-hli: #6b5200;
+:root { --sh-med: #f59f00; --sh-br: #256df1; --sh-brd: #1550c4; --sh-br1: #edf3fe; --sh-br2: #dbe7fd; --sh-hl: #fff2a8; --sh-hl2: #fffae0; --sh-hli: #6b5200;
   --sh-ok: #0f7a55; --sh-bad: #b93426; --sh-ln: #dce3ee; --sh-sub: #566173; --sh-inp: #aab6c8;
   --sh-c1: #1550c4; --sh-c2: #0f7a55; --sh-c3: #0c7489; --sh-c4: #b93426; --sh-c5: #5a4fcf; --sh-c6: #9a5b00; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sh-brd: #8db4ff; --sh-br1: #18243a; --sh-br2: #20314f; --sh-hl: #4d420f; --sh-hl2: #2c2813; --sh-hli: #ffe07a;
@@ -78,20 +78,15 @@
 .sh-kv .s3 { grid-column: 1 / -1; }
 @container (max-width: 959px) { .sh-kv .s2 { grid-column: 1 / -1; } }
 /* 인원 규모 막대 */
-.sh-sc { display: grid; gap: 8px; max-width: 760px; }
-.sh-sc > div { display: grid; grid-template-columns: 96px minmax(0, 1fr) 76px; gap: 0 10px; align-items: center; }
-.sh-sc span { color: var(--sh-sub); white-space: nowrap; } .sh-sc b { font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sh-sc i { display: block; height: 14px; background: var(--sh-br1); overflow: hidden; }
-.sh-sc s { display: block; height: 100%; background: var(--sh-sub); transform-origin: 0 50%; animation: shGrow .9s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms) both; }
-.sh-sc .me s { background: var(--sh-br); } .sh-sc .me b { color: var(--sh-brd); }
-.sh-sc .rk i { height: 4px; overflow: visible; } .sh-sc .rk s { position: relative; background: none; animation-name: shSlide; }
-.sh-sc .rk s::after { content: ""; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--sh-br); }
-@container (max-width: 520px) { .sh-sc > div { grid-template-columns: 92px minmax(0, 1fr) 66px; } }
+.sh-sc { position: relative; height: 18px; max-width: 760px; background: var(--sh-br1); overflow: hidden; }
+.sh-sc s { position: absolute; left: 0; top: 0; height: 100%; min-width: 4px; transform-origin: 0 50%; animation: shGrow .9s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms) both; }
+.sh-sc .me { background: var(--sh-br); } .sh-sc .md { background: var(--sh-med); } .sh-sc s + s { box-shadow: 2px 0 0 var(--panel); }
+.sh .sh-lg { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 8px; } .sh-lg b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sh-lg .me::before, .sh-lg .md::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; background: var(--sh-br); } .sh-lg .md::before { background: var(--sh-med); }
 .sh .sh-scn { font-size: 13px; margin-top: 8px; }
 @keyframes shGrow { from { transform: scaleX(0); } }
-@keyframes shSlide { from { width: 0; } }
 @media (prefers-reduced-motion: reduce) { .sh-sc s { animation: none; } }
-@media print { .sh-sc s { animation: none; } .sh-sc i, .sh-sc s { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+@media print { .sh-sc s { animation: none; } .sh-sc, .sh-sc s, .sh-lg span::before { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 .sh-kv > .sh-hl { padding-inline: 8px; margin-inline: -8px; }
 .sh-mu { color: var(--sh-sub); }
 .sh-nt { display: none; color: var(--sh-sub); font-size: 13px; white-space: normal; font-weight: 400; }
@@ -158,6 +153,12 @@
 .sh .vc-more { font: inherit; font-weight: 600; color: var(--sh-brd); background: none; border: 0; padding: 0; min-height: 36px; width: auto; text-align: left; cursor: pointer; }
 .sh .vc-add { border: 0; margin: 4px 0 0; padding: 0; } .sh .vc-add > summary { font-size: 14px; font-weight: 600; color: var(--sh-brd); }
 .sh .vcbox > .vc-foot { display: none; } .sh-notes .sh .vcbox > .vc-foot { display: block; font-size: 13px; }
+
+/* 필요할 때 여는 근거 칸 */
+.sh .sh-fold > button { font: inherit; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; background: var(--sh-br1); color: var(--text); text-align: left; cursor: pointer; }
+.sh .sh-fold > button small { font-size: 13px; font-weight: 400; color: var(--sh-sub); } .sh .sh-fold > button:hover { background: var(--sh-br2); }
+.sh .sh-fold > button::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 auto; border: solid var(--sh-brd); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .18s ease; }
+.sh .sh-fold > button[aria-expanded="true"]::after { transform: translateY(4px) rotate(225deg); } .sh-fold > .sh-fl { margin: 10px 0; }
 
 /* 기사 줄 */
 .sh-fl { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -245,7 +246,7 @@
 .sh-fc { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .sh .sh-fc figure { padding: 6px 8px; } .sh-fc strong { display: block; font-size: 16px; }
 .sh-pg li { flex: 1 1 24%; white-space: normal; padding-right: 6px; }
 .sh .vr:not(.vc-editing, .vr-head) { grid-template-columns: 20px 40px minmax(0, 1fr) auto auto; } .sh .vr-cat { grid-column: 3; color: var(--sh-sub); } .sh .vr-body { grid-column: 2 / -1; grid-row: 2; } .sh .vr-body > label { flex-basis: 170px; }
-.sh-nw li, .sh-nw.co li { grid-template-columns: 76px minmax(0, 1fr) auto; } .sh .sh-nw button { white-space: normal; } .sh-nw li > div { grid-column: 1 / -1; grid-row: 2; }
+.sh-nw li, .sh-nw.co li { grid-template-columns: 88px minmax(0, 1fr) auto; } .sh .sh-nw button { white-space: normal; } .sh-nw li > div { grid-column: 1 / -1; grid-row: 2; }
 .sh-nw li > a, .sh-nw.co li > a, .sh .sh-nw li > p, .sh .sh-nw.co li > p { grid-column: 1 / -1; } .sh-nw.co li > span:nth-of-type(3) { grid-column: 1 / -1; grid-row: 3; } .sh-nw.co li > span:last-of-type { grid-column: 3; grid-row: 1; } .sh-nw li > span:empty { display: none; }
 .sh-kf { grid-template-columns: 1fr 1fr; } .sh-full > div { padding: 10px 0 14px; }
 .sh-area .rv-stage, .sh-area .s3-cv { height: min(520px, 70vh); }

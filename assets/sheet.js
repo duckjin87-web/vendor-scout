@@ -108,10 +108,13 @@ const shMore = (id, arr, k, fn, lab) => {
   return (o || k ? fn(o ? arr : arr.slice(0, k)) : '') + (arr.length > k ? `<button type="button" class="sh-mr" data-sh-more="${esc(id)}" aria-expanded="${!!o}">${o ? '접기' : esc(lab || `나머지 ${arr.length - k}건 보기`)}</button>` : '');
 };
 
+// 근거표처럼 필요할 때만 보는 칸 — 제목 줄을 누르면 열리고 닫힌다(기본 닫힘)
+const shFold = (id, t, sub, fn) => { const o = !!SH.ui.more[id]; return `<div class="sh-fold"><button type="button" data-sh-more="${esc(id)}" aria-expanded="${o}">${esc(t)}<small>${esc(sub || '')}</small></button>${o ? fn() : ''}</div>`; };
+
 // ── 항목 이름·값 다듬기 ──
 const SH_LAB = { '제조업 등록': '제조업 등록', '사업자등록 진위확인': '진위확인', '행정처분 (식약처)': '행정처분', '법원 회생·파산 공고': '회생·파산', '설립일 / 등록일': '설립일', 사업자등록번호: '사업자번호',
   법인등록번호: '법인번호', 본점주소: '본점', '사업장 주소 (연금기준)': '연금 사업장', '실제 공장 소재지 (선정)': '방문 기준 공장', '기능성 보고품목 수': '기능성 보고', '취급 기능성 종류': '기능성 종류', '대기 배출시설 신고': '배출시설',
-  '자체 제조 근거': '자체 제조', '보고품목 상 반복 브랜드': '반복 브랜드', '신고 제형 분포': '제형', 'CGMP 적합업소': 'CGMP', '공장 연락처': '공장 전화', '책임판매업 등록': '책임판매업' };
+  '자체 제조 근거': '자체 제조', '보고품목 상 반복 브랜드': '납품 추정 브랜드', '신고 제형 분포': '제형', 'CGMP 적합업소': 'CGMP', '공장 연락처': '공장 전화', '책임판매업 등록': '책임판매업' };
 const shGap = (f) => f.data_gap || f.value == null || f.value === '';
 function shField(f) {
   const k = SH_LAB[f.key] || String(f.key).replace(/\s*\([^)]*\)$/, '');
@@ -199,7 +202,7 @@ const SH_ROWS = {
     const RC = rec.length ? `<div id="vcRecall2">${shH3('회수·판매중지', `${rec.length}건`)}${shTb([['일자'], ['제품', 'w'], ['사유', 'w']], rec.slice(0, 8).map((x) => ({ c: 'sh-hl', r: [esc(x.date || ''), esc(x.product || ''), esc(x.reason || '')] })))}</div>` : '';
     const bad = T.some((t) => t.c) || rec.length || (M.live && !/^등록/.test(String(C.val('제조업 등록') || '')));
     if (!rows.length && !T.length) return null;
-    return { s: bad ? shSt('확인 필요', 'wv') : shSt('이상 없음'), h: shKv(rows) + RC + shG2(T.length ? shH3('판정 근거') + shTb([['항목'], ['결과'], ['내용', 'w']], T) : '', ST.length ? shH3('제조소', `${ST.length}곳`) + shTb([['번호'], ['주소', 'w'], ['배출시설'], ['보험 인원', 'n'], ['가장 이른 시설 기록']], ST) + shNtp('배출시설 허가와 건물 사용승인 가운데 이른 날이며, 둘 다 없으면 보험 성립일입니다. 앞서 있던 업체의 기록일 수 있습니다.') : '') + shBox(hist) };
+    return { s: bad ? shSt('확인 필요', 'wv') : shSt('이상 없음'), h: shKv(rows) + RC + (T.length ? shFold('why', '판정 근거', ((n) => `${T.length}개 항목${n ? `, 확인 필요 ${n}건` : ', 모두 일치'}`)(T.filter((t) => t.c).length), () => shTb([['항목'], ['결과'], ['내용', 'w']], T)) : '') + shBox(ST.length ? shH3('제조소', `${ST.length}곳`) + shTb([['번호'], ['주소', 'w'], ['배출시설'], ['보험 인원', 'n'], ['가장 이른 시설 기록']], ST) + shNtp('배출시설 허가와 건물 사용승인 가운데 이른 날이며, 둘 다 없으면 보험 성립일입니다. 앞서 있던 업체의 기록일 수 있습니다.') : '') + shBox(hist) };
   },
 
   prod(R, C) {
@@ -238,9 +241,12 @@ const SH_ROWS = {
     const gap = rows.filter((r) => r.gap).length;
     // 제조 여부 근거 — 자격과 가동 흔적을 나눠 한 표로
     const ME = typeof mfgEvidence === 'function' ? mfgEvidence(R) : null, LB = { run: ['가동 흔적', ''], sup: ['뒷받침', ''], lic: ['자격', ''], no: ['확인 필요', 'wv'] };
-    if (ME) { const r = rows.find((x) => x.k === '자체 제조'); if (r) { r.v = `${shSt(ME.label, ME.cls)} ${shMu(`가동 흔적 ${ME.run}건, 뒷받침 ${ME.sup}건`)}`; r.hl = !!ME.cls; r.gap = false; } }
-    const me = ME ? shH3('제조 여부 근거', `${ME.label}, 가동 흔적 ${ME.run}건과 뒷받침 ${ME.sup}건`) + shTb([['근거'], ['구분'], ['확인한 내용', 'w'], ['읽는 법', 'w']], ['run', 'no', 'sup', 'lic'].flatMap((k) => ME.list.filter((x) => x.st === k)).map((x) => ({ c: x.st === 'no' ? 'sh-hl' : '', r: [esc(x.k), x.st === 'run' ? shSt(LB.run[0]) : x.st === 'no' ? shSt(LB.no[0], 'wv') : shMu(LB[x.st][0]), esc(x.v), shMu(esc(x.why))] }))) + (ME.na.length ? `<p class="sh-mu">자료가 없어 판단에서 뺀 것: ${esc(ME.na.map((x) => `${x.k}(${x.v})`).join(', '))}</p>` + ME.na.map((x) => shNtp(`${x.k}: ${x.why}`)).join('') : '') : '';
-    return { s: gap ? shMu(`빈칸 ${gap}개`) : shSt('확인'), h: shKv(rows) + shBox(me) + shG2(pl, ct) + shBox(yr, nm) };
+    if (ME) { const r = rows.find((x) => x.k === '자체 제조'); if (r) { r.v = `${shSt(ME.label, ME.cls)} ${[['run', '가동 흔적', ME.run], ['sup', '뒷받침', ME.sup]].map(([k, t, n]) => (n ? `<button type="button" class="sh-lk" data-sh-see="me|${k}">${t} ${n}건</button>` : shMu(`${t} 0건`))).join(', ')}`; r.hl = !!ME.cls; r.gap = false; } }
+    const mk = ['run', 'no', 'sup', 'lic'].filter((k) => ME && ME.list.some((x) => x.st === k)), mc = mk.includes(SH.ui.cat.me) ? SH.ui.cat.me : null;
+    const me = ME ? shFold('me', '제조 여부 근거', `${ME.label}, 근거 ${ME.list.filter((x) => mk.includes(x.st)).length}건`, () => (mk.length > 1 ? `<div class="sh-fl"><button type="button" data-sh-cat="me|" aria-pressed="${!mc}">전체 ${ME.list.filter((x) => mk.includes(x.st)).length}</button>${mk.map((k) => `<button type="button" data-sh-cat="me|${k}" aria-pressed="${mc === k}">${LB[k][0]} ${ME.list.filter((x) => x.st === k).length}</button>`).join('')}</div>` : '')
+      + shTb([['근거'], ['구분'], ['확인한 내용', 'w'], ['읽는 법', 'w']], (mc ? [mc] : mk).flatMap((k) => ME.list.filter((x) => x.st === k)).map((x) => ({ c: x.st === 'no' ? 'sh-hl' : '', r: [esc(x.k), x.st === 'run' ? shSt(LB.run[0]) : x.st === 'no' ? shSt(LB.no[0], 'wv') : shMu(LB[x.st][0]), esc(x.v), shMu(esc(x.why))] })))
+      + (ME.na.length && !mc ? `<p class="sh-mu">자료가 없어 판단에서 뺀 것: ${esc(ME.na.map((x) => `${x.k}(${x.v})`).join(', '))}</p>` + ME.na.map((x) => shNtp(`${x.k}: ${x.why}`)).join('') : '')) : '';
+    return { s: gap ? shMu(`빈칸 ${gap}개`) : shSt('확인'), h: shKv(rows) + me + shG2(pl, ct) + shBox(yr, nm) };
   },
 
   fin(R, C) {
@@ -329,9 +335,9 @@ const SH_ROWS = {
       ...(R.oem_trace || []).filter((x) => !hire.has(x.link)).map((x) => ({ d: day(x.date), c: x.tag === '언급' ? '웹문서' : x.tag, t: x.title, b: x.desc, u: x.link }))]
       .map((x) => ({ ...x, t: shPlain(x.t), b: shPlain(x.b), h: srcName(x.u || '') })).filter((x) => { const k = x.u && x.u !== '#' ? x.u : x.t; if (seen.has(k) || seen.has(x.t)) return false; seen.add(k); seen.add(x.t); return true; })
       .sort((a, b) => String(b.d || '0').localeCompare(String(a.d || '0')));
-    const ex = ((R.rel_check || {}).excluded) || [], as = ins.assessment;
+    const ex = ((R.rel_check || {}).excluded) || [];
     if (!A.length && !ex.length) return null;
-    return { s: `${A.length}건`, h: (as && as.note ? `<p><b>${esc(String(as.note).split(' — ')[0].replace(/\.$/, ''))}</b>${shNt(as.note)}</p>` : '') + (A.length ? shChips('act', A) + shList('act', A, 8) : '<p class="sh-mu">이 업체 자료로 확인된 기사·웹문서가 없습니다.</p>')
+    return { s: `${A.length}건`, h: (A.length ? shDigest(R, A) : '') + (A.length ? shBox(shH3('기사·자료 목록'), shChips('act', A), shList('act', A, 5)) : '<p class="sh-mu">이 업체 자료로 확인된 기사·웹문서가 없습니다.</p>')
       + shMore('exc', ex, 0, (a) => (a.length ? `<ul class="sh-mu sh-ul">${a.map((x) => `<li>${esc(x.date || '')} <a href="${esc(x.link || '#')}" target="_blank" rel="noopener" title="${esc(x.why || '')}">${esc(shPlain(x.title))}</a></li>`).join('')}</ul>` : ''), `관련 없어 제외한 자료 ${ex.length}건 보기`) };
   },
 
@@ -423,13 +429,14 @@ const SH_ROWS = {
   },
 
   xc(R) {
-    const X = (R.crosscheck || []).filter((x) => x && x.expected != null && x.expected !== '');
+    // 재무는 현장에서 말로 대조할 값이 아니다 — 재무 칸에서만 본다
+    const fin = new Set((R.finance || []).map((f) => f.key)), X = (R.crosscheck || []).filter((x) => x && x.expected != null && x.expected !== '' && !fin.has(x.key) && !/매출|자본|자산|부채|영업이익|순이익|외부사이트자료/.test(x.key));
     if (!X.length) return null;
     const G = new Map(), vid = (R.meta || {}).vendor_id || null, mm = getMemos(vid);
     X.forEach((x) => { const m = String(x.key).match(/^(.*?) — (\d{2})년 외부사이트자료$/), k = m ? m[1] : x.key; if (!G.has(`${k}|${!!m}`)) G.set(`${k}|${!!m}`, { k, L: [] }); G.get(`${k}|${!!m}`).L.push({ y: m ? 2000 + Number(m[2]) : null, v: String(x.expected), s: x.src_type || '' }); });
     const rows = [...G].map(([id, g]) => { const L = g.L.slice().sort((a, b) => (a.y || 0) - (b.y || 0)), y = L[0].y; const k = `${SH_LAB[g.k] || g.k}${y ? ` ${y}${L.length > 1 ? `~${L[L.length - 1].y}` : ''}` : ''}`; const v = y ? `${L.map((x) => { const a = x.v.replace(/억 원$/, ''); return /^-?\d{4,}(\.\d+)?$/.test(a) ? shN(a) : a; }).join(' / ')}억` : L[0].v.replace(/^(\d{5,})억/, (m, a) => `${shN(a)}억`); const key = `xc:${id}`;
       return [esc(k), esc(v), esc(y ? '외부 사이트' : L[0].s.replace(/\s*\([^)]*\)/g, '').slice(0, 18)), `<input type="text" data-sh-memo="${esc(key)}" value="${esc(mm[key] || '')}" aria-label="${esc(k)} 현장에서 들은 값" maxlength="300">`]; });
-    return { s: `${X.length}개 값`, h: shTb([['항목'], ['확보한 값', 'w'], ['출처'], ['현장에서 들은 값']], rows) };
+    return { s: `${X.length}개 값`, h: shTb([['항목'], ['확보한 값', 'w'], ['출처'], ['현장에서 들은 값']], rows) + (X.some((x) => x.key === '보고품목 상 반복 브랜드') ? '<p class="sh-mu sh-scn">납품 추정 브랜드는 식약처에 보고한 기능성 제품 이름 앞머리에 같은 표기가 2건 이상 나온 것입니다. 실제 거래처인지 방문 때 물어보세요.</p>' : '') };
   },
 
   src(R, C) {
@@ -460,19 +467,65 @@ function shItem(id, x, co) {
 const shList = (id, A, k, co) => { const c = SH.ui.cat[id], R = c && A.some((x) => x.c === c) ? A.filter((x) => x.c === c) : A; return shMore(id, R, k, (a) => `<ul class="sh-nw${co ? ' co' : ''}">${a.map((x) => shItem(id, x, co)).join('')}</ul>`); };
 const shChips = (id, A) => { const n = {}; A.forEach((x) => { n[x.c] = (n[x.c] || 0) + 1; }); const on = SH.ui.cat[id]; return Object.keys(n).length < 2 ? '' : `<div class="sh-fl"><button type="button" data-sh-cat="${id}|" aria-pressed="${!n[on]}">전체 ${A.length}</button>${Object.entries(n).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<button type="button" data-sh-cat="${esc(`${id}|${k}`)}" aria-pressed="${on === k}">${esc(k)} ${v}</button>`).join('')}</div>`; };
 
-// 규모 비교 — 이 업체와 업계 중앙값을 같은 눈금의 막대로, 시·도 안 순위는 왼쪽(하위)에서 오른쪽(1위)으로 가는 점으로.
+// ── 기사로 본 사업 방향·업적 ──
+// 제목과 요약문에서 이 업체 이름이 들어 있는 문장만 읽는다. 다른 회사 기사에 이름만 스친 것과 주가 기사는 빼고, 같은 내용의 기사는 하나로 묶는다.
+const DG_WARN = ['주의할 소식', /리콜|판매\s*중지|영업\s*정지|행정\s*처분|과징금|제재|적발|소송|피소|고발|영업\s*손실|적자|자본\s*잠식|부도|회생\s*절차|파산|구조조정|제품\s*회수|회수\s*(조치|명령|대상)/];
+const DG_WIN = [['신용등급', /신용\s*등급|신용도|등급\s*전망/], ['실적', /최대\s*실적|호실적|실적\s*(개선|호조|성장)|(매출|영업이익|이익|순이익)[^.]{0,24}(증가|성장|늘|돌파|넘어|경신|최대|개선)|흑자\s*전환|성장세/],
+  ['수상·선정', /수상|혁신상|금상|은상|대상을|어워드|상을 받|우수\s*기업|선정(?!\S*기준)/], ['인증·특허', /(CGMP|ISO\s?\d+|할랄|비건|GMP|FDA|OTC)[^.]{0,20}(획득|취득|인증|승인|적합|통과)|인증[을를]?\s*(획득|취득)|특허[^.]{0,10}(등록|출원|취득)/i]];
+const DG_WAY = [['인수·투자', /인수|합병|투자\s*(유치|계획|한다|했|를)|지분\s*(인수|취득)|상장(?!사|폐지)|유상증자|합작/], ['생산 확대', /증설|신공장|제\s?\d\s?공장|준공|착공|생산\s*(능력|라인|기지|시설)[^.]{0,12}(확대|확충|신설|증대|구축|늘)|공장\s*(신설|확장|이전|완공)/],
+  ['해외·수출', /수출|해외|글로벌|현지\s*법인|미국|북미|중국|일본|유럽|동남아|중동/], ['제휴·공급', /업무\s*협약|MOU|협력|제휴|수주|공급\s*계약|납품/i], ['신제품·연구개발', /공동\s*개발|개발|신제품|출시|연구|임상|기술/]];
+const DG_SKIP = /주가|종목|애프터마켓|순매[도수]|장\s*마감|거래일|전\s*거래일|[\d,]+원으로|강세|약세|급등|급락|목표가|시가총액/;
+function newsDigest(R, A) {
+  const nm = stripCorp((R.meta || {}).vendor_name || '').replace(/\s/g, ''); if (nm.length < 2) return null;
+  // 이름만 늘어놓은 문장(연재 목차, '한국콜마·에코프로…'처럼 이름 뒤가 잘린 문장)은 이 업체 이야기가 아니다
+  const has = (t) => { const c = t.replace(/\s/g, ''), i = c.lastIndexOf(nm); return i >= 0 && !/[①-⑳]/.test(c) && !(/…$/.test(c) && c.length - i - nm.length < 9); };
+  const clean = (t) => String(t || '').replace(/^[\s/·|…\-]+/, '').replace(/^(사진(은|\s*제공\s*=?)\s*[^.]*?[.]?\s{1,})+/, '').replace(/\s*\.{2,}\s*$/, '…').replace(/\s+/g, ' ').trim();
+  const E = [], n = { stock: 0, page: 0, by: 0 };
+  A.forEach((x) => {
+    if (/^(채용|기업보고서|웹문서)$/.test(x.c) && !x.d && !/인수|수상|증설|수출|인증|개발|투자/.test(x.t)) { n.page++; return; }
+    const S = [x.t, ...String(x.b || '').split(/(?<=[다요음임]\.)\s+|(?<=[!?])\s+|\s\/\s/)].map(clean).filter((t) => t.length > 9 && has(t));
+    if (!S.length) { n.by++; return; }
+    const L = S.filter((t) => !DG_SKIP.test(t)); if (!L.length) { n.stock++; return; }
+    const hit = (g, T) => { for (const [k, re] of T) { const t = L.slice().reverse().find((v) => re.test(v)); if (t) { E.push({ g, k, t, x }); return true; } } return false; };
+    if (hit('주의', [DG_WARN])) return;
+    const a = hit('업적', DG_WIN), b = hit('방향', DG_WAY); if (!a && !b) n.by++;
+  });
+  // 같은 내용 묶기 — 두 글자 조각이 절반쯤 겹치면 같은 소식으로 본다
+  const bg = (t) => { const c = t.replace(/[^가-힣A-Za-z0-9]/g, '').replace(nm, ''), o = new Set(); for (let i = 0; i < c.length - 1; i++) o.add(c.slice(i, i + 2)); return o; };
+  const near = (a, b) => { let c = 0; a.forEach((v) => { if (b.has(v)) c++; }); return c / Math.max(1, Math.min(a.size, b.size)); };
+  const G = [];
+  E.forEach((e) => { const s = bg(e.t), f = G.find((q) => q.g === e.g && q.k === e.k && near(q.s, s) >= 0.5); if (f) { f.L.push(e.x); if (e.t.length > f.t.length && !/…$/.test(e.t)) { f.t = e.t; f.x = e.x; } } else G.push({ ...e, s, L: [e.x] }); });
+  const last = (q) => q.L.map((x) => x.d || '').sort().pop() || '';
+  const pick = (g) => { const c = {}; return G.filter((q) => q.g === g).sort((a, b) => last(b).localeCompare(last(a))).filter((q) => (c[q.k] = (c[q.k] || 0) + 1) <= 2).slice(0, 5); };
+  const out = { way: pick('방향'), win: pick('업적'), bad: pick('주의'), n };
+  out.used = new Set([...out.way, ...out.win, ...out.bad].flatMap((q) => q.L)).size;
+  return out;
+}
+function shDigest(R, A) {
+  const D = newsDigest(R, A); if (!D) return '';
+  const ks = (L) => [...new Set(L.map((q) => q.k))], all = [...D.way.filter((q) => !D.win.some((w) => w.t === q.t)).map((q) => ['사업 방향', q]), ...D.win.map((q) => ['업적', { ...q, k: [q.k, ...D.way.filter((w) => w.t === q.t).map((w) => w.k)].join(', ') }]), ...D.bad.map((q) => ['주의', q])];
+  const rest = [D.n.stock ? `주가 기사 ${D.n.stock}건` : '', D.n.page ? `기업정보·채용 문서 ${D.n.page}건` : '', D.n.by ? `이름만 언급된 자료 ${D.n.by}건` : ''].filter(Boolean).join(', ');
+  if (!all.length) return `<div>${shH3('기사 요약')}<p>사업 방향이나 업적을 알 수 있는 기사가 없습니다.${rest ? ` ${shMu(`확인된 자료는 ${rest}입니다.`)}` : ''}</p></div>`;
+  const say = [D.way.length ? `사업 방향은 ${ks(D.way).slice(0, 3).join(', ')} 소식이 확인됩니다.` : '', D.win.length ? `업적으로는 ${ks(D.win).slice(0, 3).join(', ')} 소식이 있습니다.` : '', D.bad.length ? `주의할 소식이 ${D.bad.length}건 있습니다.` : ''].filter(Boolean).join(' ');
+  return `<div>${shH3('기사 요약', `${A.length}건 중 ${D.used}건에서 확인`)}<p><b>${esc(say)}</b></p>`
+    + shTb([['구분'], ['주제'], ['기사에서 확인한 내용', 'w'], ['최근 날짜'], ['기사', 'n']], all.map(([g, q]) => ({ c: g === '주의' ? 'sh-hl' : '', r: [g, `<b>${esc(q.k)}</b>`, /^https?:/.test(q.x.u || '') ? `<a href="${esc(q.x.u)}" target="_blank" rel="noopener">${esc(q.t)}</a>` : esc(q.t), esc(q.L.map((x) => x.d || '').sort().pop() || '날짜 없음'), `${q.L.length}건`] })))
+    + `<p class="sh-mu sh-scn">기사 제목과 요약문에서 이 업체를 직접 말한 문장을 뽑아 묶었습니다. 기사 본문은 원문에서 확인하세요.${rest ? ` 요약에서 뺀 것: ${rest}.` : ''}</p></div>`;
+}
+
+// 규모 비교 — 이 업체와 업계 중앙값을 막대 하나에 겹쳐 색으로 가른다. 시·도 안 순위는 범례 옆에 적는다.
 // 국민연금 집계에 이 업체가 없으면 제조 인원으로 견준다. 늦은 자료로 줄을 다시 그려도 움직임은 이어진다(지난 시간만큼 당겨 시작)
 function shScale(R) {
   const I = industryRef(R); if (!I) return '';
   const f = (R.capacity || []).find((x) => x.key === '제조소 추정 근무 인원'), m = String((f && f.value) || '').match(/^\s*([\d,]+)(?:\s*~\s*([\d,]+))?/);
   const W = (R.meta || {}).workforce || {}, own = I.mine || (W.npsBasis === 'confirmed' ? W.nps : 0), nps = own > 0, me = nps ? own : m ? Number((m[2] || m[1]).replace(/,/g, '')) : null, max = Math.max(me || 0, I.med);
   if (!SH.barT) SH.barT = Date.now();
-  const gone = Math.min(5000, Date.now() - SH.barT); let i = 0;
-  const row = (c, l, t, v) => `<div class="${c}" style="--d:${i++ * 140 - gone}ms"><span>${esc(l)}</span><i>${t}</i><b>${v}</b></div>`, bar = (v) => `<s style="width:${Math.max(0.6, (v / max) * 100).toFixed(1)}%"></s>`;
+  const gone = Math.min(5000, Date.now() - SH.barT), pc = (v) => `${((v / max) * 100).toFixed(1)}%`;
   const x = me ? me / I.med : 0, say = !me ? '' : x >= 1.95 ? `중앙값의 ${x >= 10 ? shN(Math.round(x)) : Math.round(x * 10) / 10}배` : x > 1.05 ? `중앙값보다 ${Math.round((x - 1) * 100)}% 많음` : x < 0.95 ? `중앙값보다 ${Math.round((1 - x) * 100)}% 적음` : '중앙값과 비슷함';
-  return `<div>${shH3('인원 규모', say)}<div class="sh-sc">${me ? row('me', '이 업체', bar(me), `${shN(me)}명`) : ''}${row('', '업계 중앙값', bar(I.med), `${shN(I.med)}명`)}`
-    + (I.rank ? row('rk', `${I.rank.sido} ${shN(I.rank.n)}곳 중`, `<s style="width:${100 - I.rank.top}%"></s>`, `상위 ${I.rank.top}%`) : '') + '</div>'
-    + `<p class="sh-mu sh-scn">${nps || !me ? '국민연금 가입자' : '이 업체는 제조 인원, 중앙값은 국민연금 가입자'} 기준${nps && m && me > Number((m[2] || m[1]).replace(/,/g, '')) * 1.1 ? '(본사 등 제조 외 인원 포함)' : ''}, 화장품 제조업 허가 사업장 ${shN(I.n)}곳 (${esc(String(I.ym || '').replace('-', '.'))})</p></div>`;
+  // 막대 하나에 두 값을 겹친다 — 큰 값을 뒤에, 작은 값을 앞에 놓고 색으로만 가른다
+  const B = [...(me ? [['me', me]] : []), ['md', I.med]].sort((a, b) => b[1] - a[1]);
+  return `<div>${shH3('인원 규모', say)}<div class="sh-sc" role="img" aria-label="${me ? `이 업체 ${shN(me)}명, ` : ''}업계 중앙값 ${shN(I.med)}명">${B.map(([c, v], n) => `<s class="${c}" style="width:${pc(v)};--d:${n * 140 - gone}ms"></s>`).join('')}</div>`
+    + `<p class="sh-lg">${me ? `<span class="me">이 업체 <b>${shN(me)}명</b></span>` : ''}<span class="md">업계 중앙값 <b>${shN(I.med)}명</b></span>${I.rank ? `<span>${esc(I.rank.sido)} ${shN(I.rank.n)}곳 중 <b>상위 ${I.rank.top}%</b></span>` : ''}</p>`
+    + `<p class="sh-mu sh-scn">중앙값은 평균이 아니라, 화장품 제조업 허가 업체 가운데 국민연금 인원이 공개된 ${shN(I.n)}곳을 인원순으로 세웠을 때 한가운데 업체의 인원입니다(${esc(String(I.ym || '').replace('-', '.'))}).${nps || !me ? '' : ' 이 업체는 제조 인원으로 견줬습니다.'}${nps && m && me > Number((m[2] || m[1]).replace(/,/g, '')) * 1.1 ? ' 이 업체 인원에는 본사 등 제조 외 인원이 들어 있습니다.' : ''}</p></div>`;
 }
 
 // ── 그리기 ──
@@ -553,6 +606,7 @@ function shClick(e) {
   if (d.shMore) { SH.ui.more[d.shMore] = d.shFlip != null ? d.shFlip === '1' : !SH.ui.more[d.shMore]; shPaintRow(id); const n = row.querySelector(`[data-sh-more="${d.shMore}"]`); if (n) n.focus({ preventScroll: true }); }
   else if (d.shOpen) { SH.ui.open[d.shOpen] = !SH.ui.open[d.shOpen]; shPaintRow(id); const n = [...row.querySelectorAll('[data-sh-open]')].find((x) => x.dataset.shOpen === d.shOpen); if (n) n.focus({ preventScroll: true }); }
   else if (d.shCat != null) { const i = d.shCat.indexOf('|'); SH.ui.cat[d.shCat.slice(0, i)] = d.shCat.slice(i + 1) || null; shPaintRow(id); const n = [...row.querySelectorAll('[data-sh-cat]')].find((x) => x.dataset.shCat === d.shCat); if (n) n.focus({ preventScroll: true }); }
+  else if (d.shSee) { const [k, c] = d.shSee.split('|'); SH.ui.more[k] = true; SH.ui.cat[k] = c; shPaintRow(id); const n = row.querySelector(`.sh-fold [data-sh-more="${k}"]`); if (n) { n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } }
   else if (d.shAct === 'why') openVerdictWhy(SH.R);
   else if (d.shAct === 'csv') downloadCSV(SH.R);
   else if (d.shAct === 'hppick') shHpSet(d.u);
