@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 302;
+const BUILD = 303;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -5543,18 +5543,21 @@ function siteStart(R, addr) {
 function foundedOf(R) {
   const f = ((R && R.basic) || []).find((x) => x.key === '설립일 / 등록일' && x.value), off = f ? String(f.value) : '', oy = Number(off.slice(0, 4)) || null;
   const w = ((((R && R._siteDeep) || {}).data) || {}).founded, reg = !!f && /금융위/.test(f.source || '');   // 금융위 = 법인 등기의 설립일
+  // 제조업 허가가 등기 설립보다 앞서면 법인이 중간에 바뀐 것이다 — 홈페이지의 더 이른 연도와 앞뒤가 맞는다
+  const lic = (String((((R && R.basic) || []).find((x) => x.key === '제조업 등록') || {}).value || '').match(/(?:19|20)\d{2}-\d{2}/) || [])[0], older = reg && !!lic && lic < off.slice(0, 7);
   // 홈페이지 연혁은 이 업체가 주어로 적혀 있거나(상호·설립일 항목), 분할·법인 전환이 확인될 때만 앞세운다
-  const ok = w && w.y && (!oy || w.y < oy) && (w.self || w.re || (oy && oy - w.y <= 1));
+  const ok = w && w.y && (!oy || w.y < oy) && (w.self || w.re || (oy && oy - w.y <= 1) || older);
+  const hint = w && w.y && !ok && oy && w.y < oy ? { y: w.y, ev: w.ev, page: w.page } : null;   // 쓰지 않은 홈페이지 문구는 참고로만
   if (!ok && f && !reg) {
     // 등기 설립일이 없으면 날짜가 확실한 공적 기록 가운데 가장 이른 것을 쓴다(허가일을 설립일이라고 부르지 않는다)
     const L = [{ d: off, w: '제조업 허가' }]; (((R.meta || {}).workforce || {}).sites || []).forEach((x) => { if (/^(19|20)\d{2}-\d{2}/.test(x.est || '')) L.push({ d: x.est, w: '고용·산재보험 성립' }); });
     L.sort((a, b) => a.d.localeCompare(b.d)); const e = L[0];
-    return { y: Number(e.d.slice(0, 4)), d: e.d, home: false, off, est: e.w, recs: L.filter((x, i) => L.findIndex((y) => y.w === x.w) === i) };
+    return { y: Number(e.d.slice(0, 4)), d: e.d, home: false, off, hint, est: e.w, recs: L.filter((x, i) => L.findIndex((y) => y.w === x.w) === i) };
   }
   if (ok) return { y: w.y, d: w.m ? `${w.y}-${w.m}` : `${w.y}`, home: true, page: w.page, ev: w.ev, off, why: w.re && w.re.y === oy ? w.re.why : '' };
   if (!oy) return null;
   const e = ((((R.meta || {}).mfds_sites) || []).map((x) => siteStart(R, x.addr)).filter(Boolean).map((x) => Number(x.d.slice(0, 4))).sort((a, b) => a - b))[0];
-  return { y: oy, d: off, home: false, off, early: e && e < oy ? e : null };
+  return { y: oy, d: off, home: false, off, hint, early: e && e < oy ? e : null };
 }
 // ── 제조업 허가에 적힌 상세 주소(층·호) ── 좌표와 대장은 건물번호까지로 찾지만, 보여 줄 때는 허가증 그대로 층·호까지 적는다
 function addrFull(R, addr) {

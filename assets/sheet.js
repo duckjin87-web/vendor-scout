@@ -183,6 +183,7 @@ const SH_ROWS = {
         if (i >= 0) rows.splice(i, 1, top, ...(F.off ? [{ ...rows[i], k: '지금 법인 설립', v: `${rows[i].v}${F.why ? ` ${shMu(esc(F.why))}` : ''}` }] : [])); else rows.push(top); }
       else if (F && F.est && i >= 0) rows[i] = { ...rows[i], v: `<b>${esc(F.d)}</b> ${shMu(`${esc(F.est)} 기준`)}`, n: `법인 등기 설립일은 공개 자료에 없습니다. 확인된 기록: ${F.recs.map((x) => `${x.w} ${x.d}`).join(', ')}` };
       else if (F && F.early && i >= 0) rows[i] = { ...rows[i], v: `${rows[i].v} ${shMu(`공장 시설 기록은 ${F.early}년부터`)}` }; }
+    { const F = foundedOf(R), i = rows.findIndex((r) => r.k === '설립일'); if (F && F.hint && i >= 0) rows[i] = { ...rows[i], v: `${rows[i].v} ${shMu(`홈페이지 문구 「${esc(F.hint.ev)}」는 이 법인의 설립인지 확인 필요`)}` }; }
     const rec = Array.isArray(R.recalls) ? R.recalls : [];
     if (M.live) rows.splice(Math.min(5, rows.length), 0, { k: '회수·판매중지', v: rec.length ? shSt(`${rec.length}건`, 'wv') : '없음', hl: !!rec.length });
     const cross = ((R.cross_diag || {}).items || []).filter((x) => x.status !== 'na');
