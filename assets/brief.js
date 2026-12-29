@@ -86,7 +86,7 @@ function bfOneLine(report, Q) {
   const lic = (v(B, '제조업 등록').match(/(20\d{2}|19\d{2})-\d{2}-\d{2}\s*허가/) || [])[1];
   if (lic) bits.push(`${lic}년 허가`);
   bits.push(v(C, 'CGMP 적합업소') ? 'CGMP 적합' : 'CGMP 미등재');
-  const addr = v(C, '실제 공장 소재지 (선정)') || v(B, '본점주소');
+  const addr = addrFull(report, v(C, '실제 공장 소재지 (선정)')) || v(B, '본점주소');
   const reg = (addr.match(/^[가-힣]+\s+([가-힣]+(?:시|군))/) || [])[1] || '';
   const bld = m.bld && m.bld.arch && !m.bld.unit ? m.bld : null;
   if (bld) {
@@ -220,7 +220,7 @@ function printSheetHtml(report) {
     + `<p class="ps-v"><b>${esc(V.label)}</b> — ${esc(Q.why)}</p><p class="ps-one">${esc(bfOneLine(report, Q))}</p></div>`
     + `<div class="ps-meta">사전검증 리포트<br>조회 ${esc(ymd)}<br>사업자 ${esc(v(B, '사업자등록번호') || '—')}</div></header>`
     + `<div class="ps-grid">`
-    + box('기업 · 재무', [row('대표자', v(B, '대표자')), row('설립', ((F) => (F ? F.d : ''))(foundedOf(report)), ((F) => (F && F.home && F.off ? `지금 법인 ${F.off}` : ''))(foundedOf(report))), row('사업자 상태', v(B, '사업자 상태')),
+    + box('기업 · 재무', [row('대표자', v(B, '대표자')), row('설립', ((F) => (F ? F.d : ''))(foundedOf(report)), ((F) => (F && F.home && F.off ? `지금 법인 ${F.off}` : F && F.est ? `${F.est} 기준` : ''))(foundedOf(report))), row('사업자 상태', v(B, '사업자 상태')),
       row('본점', v(B, '본점주소')),
       row('매출', rev ? `${rev.v}억 원 (${rev.year})` : '', rev && rev.ext ? `외부 사이트 ${rev.host}` : rev ? '공시' : ''),
       row('부채비율', fh && fh.debtRatio != null ? (fh.equity <= 0 ? '자본잠식' : `${fh.debtRatio}%`) : '', fh && fh.year ? `${fh.year}년` : ''),
@@ -231,7 +231,7 @@ function printSheetHtml(report) {
       row('공장', bld ? `건평 약 ${bfPy(bld.arch)}평 · 연면적 약 ${bfPy(bld.tot || 0)}평` : '', bld ? [fl > 1 ? `지상 ${fl}층` : '', bld.firstApr ? `${String(bld.firstApr).slice(0, 4)} 사용승인` : ''].filter(Boolean).join(' · ') : ''),
       row('제형', PL && PL.list ? PL.list.slice(0, 6).map((c) => c.name).join(', ') : ''),
       row('설비', equip.join(', ')), row('인증', certs.join(', ')), row('생산능력', capa.join(' · '))])
-    + box('입지 · 이동', [row('공장 주소', v(C, '실제 공장 소재지 (선정)') || v(B, '공장/제조소 소재지')),
+    + box('입지 · 이동', [row('공장 주소', addrFull(report, v(C, '실제 공장 소재지 (선정)')) || v(B, '공장/제조소 소재지')),
       row('용도지역', Z ? `${Z.zone || ''}${Z.park ? ` · ${Z.park}` : ''}` : ''), row('방문 거리', v(C, '방문 이동거리')),
       row('연락처', v(C, '공장 연락처'))])
     + box('위험 · 대조', [row('회수·판매중지', `${(report.recalls || []).length}건`),
@@ -290,11 +290,11 @@ function printBriefA(report) {
     last ? ['매출', `${N(last.revenue)}억`, `${last.year}년${first && first !== last && first.revenue ? ` · ${first.year}년의 ${(last.revenue / first.revenue).toFixed(1)}배` : ''}`] : ['매출', '—', '공시 재무 없음'],
     last && last.operatingProfit != null ? ['영업이익', `${N(last.operatingProfit)}억`, `${last.year}년 · 이익률 ${last.revenue ? (last.operatingProfit / last.revenue * 100).toFixed(1) : '—'}%`] : ['부채비율', report.finance_health && report.finance_health.debtRatio != null ? `${report.finance_health.debtRatio}%` : '—', report.finance_health ? report.finance_health.level || '' : ''],
     W && W.mfgSiteN ? ['제조소 인력', rng(W.mfgR), `제조소 ${W.mfgSiteN}곳 · 회사 전체 ${rng(W.allR)}`] : ['인력', (cv('제조소 추정 근무 인원').split('·')[0] || '—').trim(), '공개 자료 기준'],
-    unit ? ['입주 호실', unitEx ? `${PY(unitEx)}평` : '확인 필요', `전용 ${unitEx ? `${N(unitEx)}㎡` : '— 오피스형 건물'}`]
+    unit ? [`입주 ${unitWord(unit)}`, unitEx ? `${PY(unitEx)}평` : '확인 필요', `${unitName(unit)}${unitEx ? ` ${N(unitEx)}㎡` : ', 오피스형 건물'}`]
       : Bd ? ['공장 연면적', `${PY(Bd.tot)}평`, `${N(Bd.tot)}㎡ · 건축 ${PY(Bd.arch)}평`] : ['공장 면적', '—', '건축물대장 미확인'],
   ];
   const info = [['상호', name], ['대표자', bv('대표자')], ['사업자등록번호', bv('사업자등록번호')], ['사업자 상태', bv('사업자 상태')],
-    ['설립일', ((F) => (!F ? '' : F.home && F.off ? `${F.d} (지금 법인 ${F.off})` : F.d))(foundedOf(report))], ['본점 주소', bv('본점주소')], ['제조업 허가', bv('제조업 등록')], ['책임판매업', bv('책임판매업 등록')], ['CGMP', String(cv('CGMP 적합업소') || bv('CGMP 적합업소') || '미등재').split(' · ')[0]],
+    ['설립일', ((F) => (!F ? '' : F.home && F.off ? `${F.d} (지금 법인 ${F.off})` : F.est ? `${F.d} (${F.est} 기준)` : F.d))(foundedOf(report))], ['본점 주소', bv('본점주소')], ['제조업 허가', bv('제조업 등록')], ['책임판매업', bv('책임판매업 등록')], ['CGMP', String(cv('CGMP 적합업소') || bv('CGMP 적합업소') || '미등재').split(' · ')[0]],
     ['공장 연락처', cv('공장 연락처')], ['방문 거리', cv('방문 이동거리')],
     ['용도지역', (() => { const Z = m.geo && m.geo.site && m.geo.site.uses && typeof sgZone === 'function' ? sgZone(m.geo.site.uses) : null; return Z ? `${Z.zone || ''}${Z.park ? ` · ${Z.park}` : ''}` : ''; })()]].filter((r) => r[1]);
   const sites = (bv('공장/제조소 소재지') || '').split('\n').filter(Boolean).slice(0, 5);
@@ -322,7 +322,7 @@ function printBriefA(report) {
       + `<tr><th>대지면적</th><td>${N(Bd.plat, 1)}㎡ · ${PY(Bd.plat)}평</td></tr><tr><th>건축면적</th><td>${N(Bd.arch, 1)}㎡ · ${PY(Bd.arch)}평</td></tr>`
       + `<tr><th>연면적</th><td>${N(Bd.tot, 1)}㎡ · ${PY(Bd.tot)}평</td></tr>${bcr ? `<tr><th>건폐율 · 용적률</th><td>${bcr}% · ${far}%</td></tr>` : ''}`
       + `<tr><th>건물</th><td>${Bd.bldgCount || bldgs.length}개 동${Bd.purposes ? ` · ${E(Bd.purposes.join(', '))}` : ''}</td></tr>${Bd.firstApr ? `<tr><th>최초 사용승인</th><td>${ymd(Bd.firstApr)}</td></tr>` : ''}`
-      + `${unit ? `<tr><th>입주 호실</th><td>${unitEx ? `전용 ${N(unitEx)}㎡ · ${PY(unitEx)}평` : '전용면적 확인 필요'} — 오피스형 건물, 위 면적은 건물 전체</td></tr>` : ''}</tbody></table>`;
+      + `${unit ? `<tr><th>입주 ${unitWord(unit)}</th><td>${E(unitName(unit))} ${unitEx ? `${N(unitEx)}㎡ · ${PY(unitEx)}평` : '면적 확인 필요'} — 오피스형 건물, 위 면적은 건물 전체</td></tr>` : ''}</tbody></table>`;
     if (bldgs.length) {
       bl = `<h3>건축물대장 동별 내역 <small>■ 최근 2년 안에 사용승인</small></h3><table class="pb-tbl"><thead><tr><th>동</th><th>용도</th><th>구조</th><th class="r">층</th><th class="r">건축㎡</th><th class="r">연면적㎡</th><th class="r">평</th><th class="r">사용승인</th></tr></thead><tbody>`
         + bldgs.slice().sort((a, b) => (b.tot || 0) - (a.tot || 0)).slice(0, 8).map((b) => `<tr${recent(b.apr) ? ' class="new"' : ''}><td><b>${E((b.dong || b.name || '').trim() || '—')}</b></td><td>${E(b.etc && b.etc !== b.purpose ? `${b.purpose} · ${b.etc}` : b.purpose || '')}</td><td>${E(b.strct || '')}</td>`

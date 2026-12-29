@@ -600,8 +600,8 @@ function sg3dHtml(report, B) {
     + `<div class="s3-ctl"><button type="button" class="nb-btn sm" data-s3="side" aria-pressed="true">위아래로</button><button type="button" class="nb-btn sm" data-s3="over" aria-pressed="false">겹쳐 보기</button><button type="button" class="nb-btn sm" data-s3="reset">처음 시점</button>${D.mine.yard ? '<button type="button" class="nb-btn sm" data-s3="yard">마당 보기</button>' : ''}<button type="button" class="nb-btn sm dark" data-s3="explode">층별로 펼쳐 보기</button></div>`
     + `<div class="s3-zoom"><button type="button" class="nb-btn sm" data-s3="in" aria-label="확대">+</button><button type="button" class="nb-btn sm" data-s3="out" aria-label="축소">−</button></div>`
     + `<span class="s3-hint">끌어서 돌리기 · 누르면 층별로 펼쳐 보기 · +− 확대</span></div>`
-    + `<div class="s3-side"><p class="s3-head"><b>${esc(nm)}</b>의 바닥 면적은 한국콜마 세종의 <em>${pct(st.myFoot, st.refFoot)}</em>${unit ? ' (호실 전용)' : ''}</p>`
-    + `<div class="s3-legend"><span><i class="s3-sw m"></i>${esc(nm)}${unit ? ' 호실' : ` ${D.mine.bldgs.length}동`}</span><span><i class="s3-sw k"></i>한국콜마 세종 ${D.ref.bldgs.length}동${D.ref.estN ? ` <small>(점선 ${D.ref.estN}동 위치 추정)</small>` : ''}</span>`
+    + `<div class="s3-side"><p class="s3-head"><b>${esc(nm)}</b>의 바닥 면적은 한국콜마 세종의 <em>${pct(st.myFoot, st.refFoot)}</em>${unit ? ` (${esc(unitName(unit))})` : ''}</p>`
+    + `<div class="s3-legend"><span><i class="s3-sw m"></i>${esc(nm)}${unit ? ` ${esc(unitName(unit))}` : ` ${D.mine.bldgs.length}동`}</span><span><i class="s3-sw k"></i>한국콜마 세종 ${D.ref.bldgs.length}동${D.ref.estN ? ` <small>(점선 ${D.ref.estN}동 위치 추정)</small>` : ''}</span>`
     + (D.mine.yard ? `<span><i class="s3-sw y"></i>마당 · 차가 쓸 수 있는 트인 땅 약 ${sgPy(D.mine.yard.usable)}평</span><span><i class="s3-sw n"></i>좁은 띠(폭 ${SG_LANE_W}m 미만) 약 ${sgPy(D.mine.yard.free - D.mine.yard.usable)}평 · 점선 원 = 회차 반경 ${D.mine.yard.turn.r}m</span>` : '')
     + (D.mine.estN ? `<span><small>${esc(nm)} 점선 ${D.mine.estN}동 — 지도에 없는 대장 동(위치 추정)</small></span>` : '') + '</div>'
     + bar('바닥 면적', st.myFoot, st.refFoot, (v) => `${sgPy(v)}평`)
@@ -612,7 +612,7 @@ function sg3dHtml(report, B) {
     `바닥 면적·연면적 수치: ${reg ? '건축물대장(총괄표제부) 기준 — 직육면체 비교와 같은 값' : '브이월드 윤곽 기준(대장 기준값을 아직 받지 못함)'}`,
     '한국콜마 기준: 세종 산단길 22-17(관정리 732) 필지의 모든 동(건축물대장 기준)', `높이는 층수 × ${SG_FLOOR_M}m로 가정했습니다`,
     D.ref.bldgs.some((b) => b.mapFloors) ? `한국콜마 층수는 건축물대장 기준입니다(지도 ${[...new Set(D.ref.bldgs.filter((b) => b.mapFloors).map((b) => b.mapFloors))].join('·')}층 → 대장 지상 ${[...new Set(D.ref.bldgs.filter((b) => b.mapFloors).map((b) => b.floors))].join('·')}층)` : '',
-    unit ? '오피스형 건물 입주사라 건물 전체 대신 호실 전용면적만큼의 한 층짜리 상자로 그렸습니다' : '',
+    unit ? `오피스형 건물 입주사라 건물 전체 대신 ${unit.fl ? '입주 층 바닥면적' : '호실 전용면적'}만큼의 한 층짜리 상자로 그렸습니다` : '',
     D.mine.yard ? `마당: 필지 경계에서 건물(지도 윤곽 + 지도에 없는 대장 동의 추정 상자)을 뺀 빈 땅. 주황 = 폭 ${SG_LANE_W}m 원이 지나가는 트인 땅(차가 서고 돌 수 있는 곳), 회색 = 건물 사이·담장 옆 좁은 띠. 겹쳐 보기에서는 숨깁니다` : '',
     D.mine.estF ? `브이월드에 층수가 없어 건축물대장 평균 층수(연면적 ÷ 건축면적 ≈ ${D.mine.estF}층)로 세웠습니다` : ''].filter(Boolean);
   return { html, src, D, badge: sgChip('info', `콜마 대비 ${pct(st.myFoot, st.refFoot)}`) };
@@ -881,7 +881,7 @@ function exOpen(report) {
   const nm = stripCorp(M.vendor_name || '') || '조회 업체';
   const unit = M.bld && M.bld.unit;
   const myAddr = (M.bld && M.bld.queried) || M.visit_addr || '';
-  const targets = [{ id: 'mine', label: nm, addr: unit ? null : myAddr, blocked: unit ? '오피스형 건물(지식산업센터 등)의 호실 입주라 건물 전체를 층별로 펼치는 것은 의미가 없어 표시하지 않습니다' : (!myAddr ? '공장 주소가 확인되지 않아 건축물대장을 찾을 수 없습니다' : null) },
+  const targets = [{ id: 'mine', label: unit && unit.fl ? `${nm} (${unitName(unit)} 입주 건물)` : nm, addr: unit && !unit.fl ? null : myAddr, blocked: unit && !unit.fl ? '오피스형 건물(지식산업센터 등)의 호실 입주라 건물 전체를 층별로 펼치는 것은 의미가 없어 표시하지 않습니다' : (!myAddr ? '공장 주소가 확인되지 않아 건축물대장을 찾을 수 없습니다' : null) },
     { id: 'ref', label: '한국콜마 세종', addr: KOLMAR_ADDR }];
   let ov = document.getElementById('exOv');
   if (!ov) {

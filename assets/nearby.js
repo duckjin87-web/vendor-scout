@@ -1126,7 +1126,7 @@ function mountReportTabs(root, report, actions, areaEl) {
   const B = report.meta && report.meta.bld && report.meta.bld.arch ? report.meta.bld : null;
   const tabs = [{ id: 'report', label: '사전검증 리포트' }];
   // 오피스형 입주사는 건물 전체 평수를 탭에 띄우지 않는다 — 호실 면적이 있으면 그것을, 없으면 '확인 필요'
-  const tabSub = !B ? '' : B.unit ? (B.unit.area && B.unit.area.excl ? `호실 약 ${Math.round(B.unit.area.excl / 3.305785).toLocaleString()}평` : '호실 확인 필요')
+  const tabSub = !B ? '' : B.unit ? (B.unit.area && B.unit.area.excl ? `${unitWord(B.unit)} 약 ${Math.round(B.unit.area.excl / 3.305785).toLocaleString()}평` : `${unitWord(B.unit)} 확인 필요`)
     : `약 ${Math.round(B.arch / 3.305785).toLocaleString()}평`;
   if (areaEl) tabs.push({ id: 'area', label: `공장 면적${tabSub ? ` <small class="rtab-sub">${tabSub}</small>` : ''}` });
   tabs.push({ id: 'nearby', label: '근처 업체' });

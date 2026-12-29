@@ -122,7 +122,7 @@ function shField(f) {
   if (f.key === '법인등록번호') v = v.replace(/^(\d{6})(\d{7})$/, '$1-$2');
   if (f.key === '제조업 등록') { const m = v.match(/업허가\s*(\S+?)\)/), d = (v.match(/\d{4}-\d{2}-\d{2}/) || [])[0]; if (m) v = `제${m[1]}호${d ? `, ${d}` : ''}`; }
   if (f.key === '사업자등록 진위확인') v = v.replace(/\s*\(.*\)$/, '');
-  if (/주소|소재지/.test(f.key)) v = shAddr(v);
+  if (/주소|소재지/.test(f.key)) v = shAddr(f.key === '실제 공장 소재지 (선정)' ? addrFull(SH && SH.R, v) : v);
   if (f.key === '대기 배출시설 신고') v = v.replace(/ · /g, ', ').replace('일×', '일 ');
   if (f.key === '자체 제조 근거' && / — /.test(v)) { const [a, b] = v.split(' — '); h = `${/확인/.test(a) ? shSt('확인') : /위주/.test(a) ? shSt(a, 'wv') : esc(a)} ${shMu(esc(b.replace(/ · /g, ', ')))}`; }
   if (f.key === '기능성 보고품목 수') { const r = (String(f.note || '').match(/최근 5년 (\d+)건/) || [])[1]; h = `<b>${esc(v)}품목</b>${r ? ` ${shMu(`5년 ${r}품목`)}` : ''}`; }
@@ -149,7 +149,7 @@ const SH_ROWS = {
         if (last && last !== off) rows.push({ k: `${last.year} 매출`, v: esc(shEok(last.revenue)) + shTag('외부 표기'), n: `${last.host || '외부 사이트'} 표기로 공시가 아닙니다` });
         return;
       }
-      if (k === '설립') { const F = foundedOf(R); if (F) { rows.push({ k: '설립', v: `<b>${F.y}</b>${F.home && F.off ? ` ${shMu(`지금 법인 ${esc(F.off.slice(0, 4))}`)}` : ''}`, n: F.home ? `홈페이지 연혁 기준: ${F.ev}` : '금융위 등기 기준, 지금 법인의 설립일' }); return; } }
+      if (k === '설립') { const F = foundedOf(R); if (F) { rows.push({ k: '설립', v: `<b>${F.y}</b>${F.home && F.off ? ` ${shMu(`지금 법인 ${esc(F.off.slice(0, 4))}`)}` : F.est ? ` ${shMu(`${esc(F.est)} 기준`)}` : ''}`, n: F.home ? `홈페이지 연혁 기준: ${F.ev}` : F.est ? `법인 등기 설립일이 공개 자료에 없어 ${F.est}일(${F.d}) 기준` : '금융위 등기 기준, 지금 법인의 설립일' }); return; } }
       const hl = tone === 'bad' || tone === 'warn';
       const v = tone === 'ok' || tone === 'good' ? shSt(val) : tone === 'na' ? shMu(esc(val)) : k === '제조업 등록' || k === '사업자 상태' || k === '회수·판매중지' || k === '공장등록' ? shSt(val, 'wv') : `<b>${esc(val)}</b>`;
       rows.push({ k: k === '재직자수' ? (/국민연금|참고/.test(s) ? '재직 인원' : '제조 인원') : k, v: v + (s ? ` ${shMu(esc(s))}` : ''), hl });
@@ -181,6 +181,7 @@ const SH_ROWS = {
     { const F = foundedOf(R), i = rows.findIndex((r) => r.k === '설립일');
       if (F && F.home) { const top = { k: '최초 설립', v: `<b>${esc(F.d)}</b> ${F.page ? `<a href="${esc(F.page)}" target="_blank" rel="noopener">홈페이지 연혁</a>` : shMu('홈페이지')}`, n: F.ev };
         if (i >= 0) rows.splice(i, 1, top, ...(F.off ? [{ ...rows[i], k: '지금 법인 설립', v: `${rows[i].v}${F.why ? ` ${shMu(esc(F.why))}` : ''}` }] : [])); else rows.push(top); }
+      else if (F && F.est && i >= 0) rows[i] = { ...rows[i], v: `<b>${esc(F.d)}</b> ${shMu(`${esc(F.est)} 기준`)}`, n: `법인 등기 설립일은 공개 자료에 없습니다. 확인된 기록: ${F.recs.map((x) => `${x.w} ${x.d}`).join(', ')}` };
       else if (F && F.early && i >= 0) rows[i] = { ...rows[i], v: `${rows[i].v} ${shMu(`공장 시설 기록은 ${F.early}년부터`)}` }; }
     const rec = Array.isArray(R.recalls) ? R.recalls : [];
     if (M.live) rows.splice(Math.min(5, rows.length), 0, { k: '회수·판매중지', v: rec.length ? shSt(`${rec.length}건`, 'wv') : '없음', hl: !!rec.length });
@@ -190,7 +191,7 @@ const SH_ROWS = {
       ...flags.map((f) => ({ c: 'sh-hl', r: [esc(String(f.type || '').replace(/^웹 위험 신호 · /, '웹 위험, ')), '확인 필요', `${f.link ? `<a href="${esc(f.link)}" target="_blank" rel="noopener">` : ''}${esc(shFact(String(f.detail || '').replace(/ 근거: https?:\/\/\S+/, '')))}${f.link ? '</a>' : ''}${shNt(f.detail)}`] }))];
     const air = ((M.air || {}).rows || []).filter((x) => x.atSite), wf = ((M.workforce || {}).sites || []);
     const at = (a, L) => L.filter((x) => shRoad(x.addr) === shRoad(a));
-    const ST = sites.map((x, i) => { const A = at(x.addr, air).find((a) => !a.isClosed) || at(x.addr, air)[0], W = at(x.addr, wf)[0]; return [`${i + 1}`, `${esc(shAddr(x.addr))}${M.site && shRoad(M.site.addr) === shRoad(x.addr) ? ` ${shMu('방문 기준')}` : ''}`, A ? esc(A.isClosed ? '폐업' : A.kind || '신고') : '', W && W.cnt != null ? `${shN(W.cnt)}명` : '', ((s) => (s ? `${s.d} ${shMu(s.w)}` : shMu('기록 없음')))(siteStart(R, x.addr))]; });
+    const ST = sites.map((x, i) => { const A = at(x.addr, air).find((a) => !a.isClosed) || at(x.addr, air)[0], W = at(x.addr, wf)[0]; return [`${i + 1}`, `${esc(shAddr(addrFull(R, x.addr)))}${M.site && shRoad(M.site.addr) === shRoad(x.addr) ? ` ${shMu('방문 기준')}` : ''}`, A ? esc(A.isClosed ? '폐업' : A.kind || '신고') : '', W && W.cnt != null ? `${shN(W.cnt)}명` : '', ((s) => (s ? `${s.d} ${shMu(s.w)}` : shMu('기록 없음')))(siteStart(R, x.addr))]; });
     const ev = bizEvents(R), Y = {};
     ev.slice().sort((a, b) => a.d.localeCompare(b.d)).forEach((e) => { (Y[e.d.slice(0, 4)] || (Y[e.d.slice(0, 4)] = [])).push(e); });
     const hist = ev.length ? shH3('연혁', `${ev.length}건`) + `<ol class="sh-pg">${Object.keys(Y).map((y) => `<li><b>${y}</b>${Y[y].map((e) => `<div class="${/risk|recall|warn/.test(e.kind) ? 'wv' : e.kind === 'good' || e.kind === 'news' ? 'good' : ''}"${e.why ? ` title="${esc(e.why)}"` : ''}>${esc(e.label)}</div>`).join('')}</li>`).join('')}</ol>` + ev.filter((e) => e.why).map((e) => shNtp(`${e.d} ${e.label}: ${e.why}`)).join('') : '';
@@ -342,12 +343,12 @@ const SH_ROWS = {
     const link = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
 
     // ① 주소
-    const cand = ((hp && hp.candidates) || []).filter((c) => c && c.url && (c.score || 0) > 0 && !(p && shHost(c.url) === shHost(p.url)));
+    const cand = ((hp && hp.candidates) || []).filter((c) => c && c.url && hpMaybe(c, (R.meta || {}).vendor_name) && !(p && shHost(c.url) === shHost(p.url)));
     const firm = p && (p.bodyHits || []).some((k) => k !== '상호');
     const amb = p && !p.user && !firm && cand.some((c) => (c.bodyHits || []).length && c.score >= p.score - 1);
-    const wait = hp === undefined, busy = S && S.loading, best = !p && d && S.base;
+    const wait = hp === undefined, busy = S && S.loading;
     if (p) K.push({ k: '주소', v: `<b>${link(p.url, shHost(p.url) || p.host)}</b>`, n: p.user ? '직접 정한 주소입니다. 다음 조회에도 이 주소를 씁니다' : `${(p.matches || []).join(', ')} 일치, 신뢰점수 ${p.score}` });
-    else if (best) K.push({ k: '유력 후보', v: `<b>${link(S.base, shHost(S.base))}</b> ${shMu('이 업체 것인지 확인 필요')}` });
+    else if (!wait) K.push({ k: '주소', v: `<b>없음</b> ${shMu(cand.length ? '상호가 비슷한 곳만 있고 대표자, 주소, 사업자번호가 맞는 곳은 없습니다' : '이 업체의 것으로 확인되는 홈페이지를 찾지 못했습니다')}` });
     const ct = (p && p.contact) || {};
     if (ct.tel) K.push({ k: '대표전화', v: `<a href="tel:${esc(ct.tel.replace(/\D/g, ''))}">${esc(ct.tel)}</a>` });
     if (ct.email) K.push({ k: '대표메일', v: `<a href="mailto:${esc(ct.email)}">${esc(ct.email)}</a>` });
@@ -359,16 +360,16 @@ const SH_ROWS = {
     if ((hv.pdfMiss || []).length) K.push({ k: '못 읽은 PDF', v: hv.pdfMiss.map((x) => link(x.href, 'PDF 열기')).join(', ') + ` ${shMu('용량이 커서 내용은 읽지 못했습니다')}` });
 
     // ② 주소 고르기 — 확정하지 못했거나 비슷한 곳이 또 있으면 펼쳐 둔다
-    const need = (!p && !wait) || amb, open = ui.more.hppick != null ? ui.more.hppick : need;
+    const need = (!p && !wait && cand.length > 0) || amb, open = ui.more.hppick != null ? ui.more.hppick : need;
     let pick = '';
     if (open) {
       const L = p ? cand : cand.slice().sort((a, b) => (shHost(b.url) === shHost(S && S.base)) - (shHost(a.url) === shHost(S && S.base)));
-      const why = amb ? '상호가 비슷한 곳이 또 있습니다. 위 주소가 아니면 골라 주세요' : p || wait ? '' : L.length ? '이 업체 것이라고 확정할 근거가 부족합니다. 맞는 곳을 골라 주세요' : '후보를 찾지 못했습니다. 주소를 알면 넣어 주세요';
+      const why = amb ? '상호가 비슷한 곳이 또 있습니다. 위 주소가 아니면 골라 주세요' : p || wait ? '' : L.length ? '이 업체 것이라고 확정할 근거가 부족해 쓰지 않았습니다. 맞는 곳이 있으면 골라 주세요' : '주소를 알면 넣어 주세요';
       pick = `<div class="sh-hpp">${shH3('홈페이지 주소 고르기')}${why ? `<p class="sh-hl">${why}</p>` : ''}`
         + shMore('hpcand', L, 5, (a) => shTb(['후보 주소', ['맞은 근거', 'w'], ['', 'act']], a.map((c) => [link(c.url, shHost(c.url)), esc((c.matches || []).join(', ')), `<button type="button" class="nb-btn sm" data-sh-act="hppick" data-u="${esc(c.url)}">${!p && d && shHost(c.url) === shHost(S.base) ? '이 업체가 맞습니다' : '이 주소로 분석'}</button>`])), `다른 후보 ${L.length - 5}곳 더 보기`)
         + `<form class="sh-hpf" data-sh-hpf><label for="shHpUrl">주소 직접 입력</label><input id="shHpUrl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.co.kr" value="${esc(ui.hpUrl || '')}"><button type="submit" class="nb-btn sm dark">이 주소로 분석</button></form></div>`;
     }
-    const btn = [!need ? `<button type="button" class="sh-mr" data-sh-more="hppick" data-sh-flip="${open ? 0 : 1}" aria-expanded="${open}">${open ? '주소 고르기 닫기' : '홈페이지 주소 바꾸기'}</button>` : '',
+    const btn = [!need ? `<button type="button" class="sh-mr" data-sh-more="hppick" data-sh-flip="${open ? 0 : 1}" aria-expanded="${open}">${open ? '주소 고르기 닫기' : p ? '홈페이지 주소 바꾸기' : '홈페이지 주소 넣기'}</button>` : '',
       p && p.user ? '<button type="button" class="sh-mr" data-sh-act="hpauto">자동으로 찾은 결과로 되돌리기</button>' : '',
       S && !busy && !S.ocr && !S.ocrBusy && (S.ocrCands || []).length ? `<button type="button" class="sh-mr" data-sh-act="hpocr">그림 속 글자도 읽기(${Math.min(16, S.ocrCands.length)}장, 30초~1분)</button>` : ''].join('');
 
@@ -572,7 +573,7 @@ function sheetArea(o) {
     const sum = (k) => sites.reduce((t, x) => t + ((ui.siteArea[x.addr] && ui.siteArea[x.addr][k]) || 0), 0), done = sites.every((x) => ui.siteArea[x.addr]), rv = ui.rvSite || curAddr;
     st = `<div id="atSites">${shTb([['번호'], ['주소'], ['건축면적', 'n'], ['연면적', 'n'], ['동수', 'n'], ['', 'act']], [...sites.map((x, i) => {
       const a = ui.siteArea[x.addr], base = siteKey(x.addr) === siteKey(curAddr);
-      return { c: base ? 'sel' : '', r: [`${i + 1}`, `<span title="${esc(x.detail || '')}">${esc(shAddr(x.addr))}</span>`, !a ? shMu('확인 중') : a.err ? `<span class="sh-mu" title="${esc(a.err)}">조회 안 됨</span>` : `<b>${shPy(a.arch)}</b> ${shMu(shM2(a.arch))}`, a && !a.err ? shPy(a.tot) : '', a && !a.err ? `${a.bldgCount || 0}동` : '',
+      return { c: base ? 'sel' : '', r: [`${i + 1}`, `<span title="${esc(x.detail || '')}">${esc(shAddr(addrFull(SH && SH.R, x.addr)))}</span>`, !a ? shMu('확인 중') : a.err ? `<span class="sh-mu" title="${esc(a.err)}">조회 안 됨</span>` : `<b>${shPy(a.arch)}</b> ${shMu(shM2(a.arch))}`, a && !a.err ? shPy(a.tot) : '', a && !a.err ? `${a.bldgCount || 0}동` : '',
         `<button type="button" class="nb-btn sm" data-act="at-rv" data-addr="${esc(x.addr)}"${siteKey(x.addr) === siteKey(rv) ? ' disabled' : ''}>로드뷰</button>${base ? '<b class="sh-base">면적 기준</b>' : `<button type="button" class="nb-btn sm" data-act="at-use" data-addr="${esc(x.addr)}"${ui.busy ? ' disabled' : ''}>이 면적으로</button>`}`] };
     }), ...(done && sum('arch') ? [{ c: 'sum', r: ['합계', '', `<mark>${shPy(sum('arch'))}</mark> ${shMu(shM2(sum('arch')))}`, shPy(sum('tot')), `${sites.reduce((t, x) => t + ((ui.siteArea[x.addr] || {}).bldgCount || 0), 0)}동`, ''] }] : [])])}</div>`;
   }

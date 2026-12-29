@@ -701,6 +701,23 @@ function siteField(site, bld, today) {
     `★ ${S.why || '번지까지 확인된 주소'} — 방문 이동거리와 공장 면적을 이 주소 기준으로 조회했습니다.${link}`
       + ` 후보: ${S.cands.map((c) => `${c.label} ${c.addr} [${SITE_STATE[c.state] || c.state}]`).join(' / ')}`);
 }
+const floorNm = (n) => (n < 0 ? `지하${-n}층` : `${n}층`);
+const unitName = (U) => (U.units.length ? `${U.units.join('·')}호` : U.fl ? `${U.fl.map(floorNm).join('·')}${U.flPart ? ' 일부' : ''}` : '일부 호실');
+const unitWord = (U) => (U && U.fl ? '층' : '호실');
+// 주소 글에서 층을 읽는다 — '4층' · '1,2,4층' · '1~3층' · '4층 및 2층' · '지하1층' · '지층'. 건물번호가 섞이지 않게 도로명 뒤만 본다
+function addrFloors(text) {
+  let t = String(text || '').replace(/^.*?(?:로|길)\s*\d+(?:-\d+)?(?![\d번가-힣])/, ' ').replace(/[()]/g, ' ');
+  if (!/층/.test(t) || /전\s*층/.test(t)) return null;
+  const S = new Set(), one = '(?:지하|지|B)?\\s*\\d{1,2}\\s*층?';
+  t = t.replace(/지층/g, '지하1층');
+  for (const m of t.matchAll(new RegExp(`((?:${one}\\s*(?:,|·|~|-|및|/|와)\\s*)*)(지하|지|B)?\\s*(\\d{1,2})\\s*층`, 'g'))) {
+    const L = [...m[1].matchAll(/(지하|지|B)?\s*(\d{1,2})\s*층?\s*(,|·|~|-|및|\/|와)/g)].map((x) => ({ n: (x[1] ? -1 : 1) * Number(x[2]), to: /[~-]/.test(x[3]) }));
+    L.push({ n: (m[2] ? -1 : 1) * Number(m[3]) });
+    L.forEach((x, i) => { S.add(x.n); if (x.to && L[i + 1]) for (let k = x.n; k < L[i + 1].n; k++) if (k) S.add(k); });
+  }
+  const fl = [...S].filter((n) => n && n <= 40 && n >= -6).sort((a, b) => a - b);
+  return fl.length ? { fl, part: /층\s*(일부|좌측|우측|[A-Za-z가-힣]?\s*구역)/.test(t) } : null;
+}
 // 오피스형 건물(지식산업센터 등) 입주 여부 — 주소에 호수가 적혀 있거나 대장 용도가 지식산업센터면
 // 건축물대장 면적은 건물 전체라 업체 크기로 읽으면 안 된다. 주소 글들에서 호수·층·건물명을 뽑는다.
 function unitTenantOf(texts, B) {
@@ -711,6 +728,16 @@ function unitTenantOf(texts, B) {
   }
   const bl = (B && B.bldgs) || [];
   const kic = /지식산업센터|아파트형\s*공장/.test(t) || bl.some((b) => /지식산업센터|아파트형/.test(`${b.purpose || ''} ${b.etc || ''}`));
+  // 호수 없이 층만 적힌 주소 — 4층 이상 건물에서 절반 이하만 쓰면 입주 업체로 보고, 그보다 많으면 '일부 층만 허가'로만 남긴다
+  if (B) B.flPart = null;
+  if (!units.length && B) {
+    const main = bl.filter((b) => !/부속/.test(b.kind || '')), F = main.length === 1 ? main[0].floors || 0 : 0;
+    const P = F > 1 ? (texts || []).map(addrFloors).find(Boolean) : null, up = P ? P.fl.filter((n) => n > 0 && n <= F) : [];
+    if (P && up.length < F && !P.fl.some((n) => n > F)) {
+      if (F >= 4 && up.length <= F / 2) return { units: [], fl: P.fl, flPart: P.part, floor: String(P.fl[0]), bname: String(main[0].name || '').trim(), kic, floors: F };
+      B.flPart = { fl: P.fl, part: P.part, floors: F };
+    }
+  }
   if (!units.length && !kic && !(B && B.collective)) return null;
   const floor = (t.match(/(?:^|[^하])\s(\d{1,2})\s*층/) || [])[1] || null;
   const bname = ((bl[0] && String(bl[0].name || '').trim()) || (t.match(/\([^)]*?(?:동|가|리)\s*,\s*([^)]+)\)/) || [])[1] || '').trim();
@@ -723,8 +750,12 @@ function areaFieldFromBld(bld, fctFloor, fctRegDe, today) {
     // 입주 사업장 — 건물 전체 면적을 업체 크기로 내세우지 않는다. 호실 전유면적을 찾았으면 그것을 값으로
     const py = (m2) => Math.round(m2 / PYEONG);
     const U = B.unit, A = U.area;
-    const where = `${U.bname ? `「${U.bname}」 ` : ''}${U.kic ? '(지식산업센터) ' : ''}${U.units.length ? `${U.units.join('·')}호` : '일부 호실'}`;
+    const where = `${U.bname ? `「${U.bname}」 ` : ''}${U.kic ? '(지식산업센터) ' : ''}${unitName(U)}`;
     const whole = `건물 전체는 건축면적 약 ${py(B.arch).toLocaleString()}평 · 연면적 약 ${py(B.tot || 0).toLocaleString()}평${U.floors ? ` · 지상 ${U.floors}층` : ''}`;
+    if (U.fl && A && A.excl) {
+      return f('공장 건축면적 (건평)', `입주 ${unitName(U)}${U.flPart ? ', 층 전체' : ''} 약 ${py(A.excl).toLocaleString()}평 (${Math.round(A.excl).toLocaleString()}㎡)`, 'B', '국토부 건축물대장 (층별개요)', today,
+        `⚠ 허가 주소에 ${where}만 적힌 입주 사업장으로 보입니다 — 건물 전체가 아니라 그 층의 바닥면적을 적었습니다 (${A.rows.map((r) => `${r.ho} ${Math.round(r.excl).toLocaleString()}㎡${r.purpose ? ` ${r.purpose}` : ''}`).join(', ')}). 한 층을 여러 업체가 나눠 쓰면 이보다 작습니다. 참고로 ${whole}입니다.`);
+    }
     if (A && A.excl) {
       return f('공장 건축면적 (건평)', `호실 전용 약 ${py(A.excl).toLocaleString()}평 (${Math.round(A.excl).toLocaleString()}㎡)${A.common ? ` · 공용 포함 약 ${py(A.excl + A.common).toLocaleString()}평` : ''}`,
         A.missing && A.missing.length ? 'B' : 'A', '국토부 건축물대장 (전유부)', today,
@@ -732,9 +763,9 @@ function areaFieldFromBld(bld, fctFloor, fctRegDe, today) {
           + ` (${A.rows.map((r) => `${r.ho} ${Math.round(r.excl)}㎡`).join(', ')}${A.missing && A.missing.length ? ` · 대장에서 못 찾은 호실 ${A.missing.join('·')}호` : ''}).`
           + ` 참고로 ${whole}입니다 — 크기를 건물 전체로 오해하지 마세요. 실제로 쓰는 공간(창고 임차·추가 호실)은 방문 때 확인하세요.`);
     }
-    return f('공장 건축면적 (건평)', `확인 필요 — 입주 호실 면적 미확인 (건물 전체 약 ${py(B.arch).toLocaleString()}평)`, 'C', '국토부 건축물대장', today,
+    return f('공장 건축면적 (건평)', `확인 필요 — 입주 ${unitWord(U)} 면적 미확인 (건물 전체 약 ${py(B.arch).toLocaleString()}평)`, 'C', '국토부 건축물대장', today,
       `⚠ ${where} 입주 사업장으로 보입니다 — 건축물대장 면적은 건물 전체 값이라 업체가 쓰는 면적이 아닙니다. ${whole}.`
-        + ` 호실 전용면적은 건축물대장 전유부(호별)나 임대차계약서로 확인하세요${A && A.err ? ` (전유부 자동 조회 실패: ${A.err})` : ''}.`);
+        + ` 실제로 쓰는 면적은 ${U.fl ? '' : '건축물대장 전유부(호별)나 '}임대차계약서로 확인하세요${A && A.err ? ` (면적 자동 조회 실패: ${A.err})` : ''}.`);
   }
   if (B && B.arch) {
     const py = (m2) => Math.round(m2 / PYEONG);

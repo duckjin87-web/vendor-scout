@@ -866,7 +866,7 @@ function mkHtml(st) {
     h += `<table class="mk-tbl${st.anim ? ' anim' : ''}"><thead><tr><th>허가일</th><th>업체</th><th class="mk-addr">소재지</th><th>확인된 정보</th><th></th></tr></thead><tbody>`
       + rows.slice(0, 80).map((r, i) => `<tr class="mk-r" data-flip="${esc(r.id || r.n)}" style="--i:${Math.min(i, 12)}"><td class="mk-d">${esc(mkDay(r.p))}</td>`
         + `<td><b class="mk-nm">${esc(r.n)}</b><small>${esc(grRegion(r.a) || r.a || '')}</small></td>`
-        + `<td class="mk-addr">${esc(r.ad || r.a || '')}</td><td class="mk-bs">${mkBadges(r)}</td>`
+        + `<td class="mk-addr">${esc(ledAddr(r))}</td><td class="mk-bs">${mkBadges(r)}</td>`
         + `<td class="mk-acts"><button type="button" class="nb-btn sm" data-gr-go="${esc(r.n)}" data-gr-bz="${esc(mkBzOf(r))}">사전검증</button>`
         + `<button type="button" class="nb-btn sm mk-sv${svKeys.has(svKey(r.n)) ? ' on' : ''}" data-mk-save="${esc(r.id)}" title="${svKeys.has(svKey(r.n)) ? '저장 해제' : '저장 — 상단 「저장업체」에서 나중에 조회'}">${ic('star')}${svKeys.has(svKey(r.n)) ? '저장됨' : '저장'}</button></td></tr>`).join('')
       + '</tbody></table>' + (rows.length > 80 ? `<p class="gr-foot">상위 80곳만 표시 — 전체 ${rows.length}곳</p>` : '');

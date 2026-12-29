@@ -10,7 +10,7 @@ const el = (tag, cls, html) => {
 };
 // 이 파일에 박아 둔 빌드 번호. index.html의 ?v=와 반드시 같은 값으로 함께 올린다.
 // (배포 스크립트가 세 자산의 ?v=와 이 상수가 어긋나면 배포를 막는다)
-const BUILD = 301;
+const BUILD = 302;
 // 미끄러지는 표시(탭 밑줄·세그먼트 손잡이)를 고른 칸 아래로 — 너비를 바꾸지 않고 transform 하나로.
 // 표시는 CSS에서 너비 100px로 두고, 칸 너비만큼 가로로 늘린다(scaleX). 레이아웃을 다시 계산하지 않아 약한 기기에서도 끊기지 않는다.
 const inkTo = (ink, on) => { if (ink && on && on.offsetWidth) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth / 100})`; };
@@ -388,13 +388,13 @@ async function proxyOnlyGet(service, params) {
 const HP_SKIP_GROUPS = {
   포털·SNS: /(^|\.)(naver|daum|kakao|tistory|blog|cafe|youtube|instagram|facebook|linkedin|google|wikipedia|namu\.wiki|blogspot|medium|threads|twitter|pinterest|band\.us)(\.|$)/i,
   채용: /(^|\.)(jobkorea|saramin|wanted|incruit|catch|albamon|alba\.co\.kr|jobplanet|work24|worknet|jobaba|kosmes|superpass|rocketpunch|jumpit|programmers)(\.|$)/i,
-  사업자정보집계: /(^|\.)(moneypin|bizno|nicebizinfo|cretop|sbiz24|findbiz|jaoms|ktdb|wgbiz|innobiz|kisline|saramin|ppomppu)(\.|$)/i,
+  사업자정보집계: /(^|\.)(moneypin|bizno|nicebizinfo|cretop|sbiz24|findbiz|jaoms|ktdb|wgbiz|innobiz|kisline|saramin|ppomppu|marketbz|bizdang|happycampus|benecafe|toss|thevc|innoforest|nicednb|companywise|bizinfo)(\.|$)/i,
   쇼핑·오픈마켓: /(^|\.)(11st|coupang|gmarket|auction|ssg|smartstore|interpark|tmon|wemakeprice|lotteon|oliveyoung|naverpay)(\.|$)/i,
   // 홈페이지 제작·디자인 대행사 포트폴리오 — 고객사 상호가 그대로 실려 상위에 올라온다(ipdesign.kr 사례)
   // ※ 아임웹·카페24·모두 같은 '빌더'는 여기서 뺐다. 아래 HP_BUILDERS 참고.
   제작대행: /(^|\.)(ipdesign|sitepro|homepage|webmaker|webdesign)(\.|$)/i,
-  공공·기관: /(^|\.)(go\.kr|or\.kr\.gov|molit|data\.go)(\.|$)/i,
-  언론: /(^|\.)(news|press|newsis|yna|mk\.co\.kr|hankyung|edaily|etnews|mt\.co\.kr|sedaily)(\.|$)/i,
+  공공·기관: /(^|\.)((go|or|ac|re)\.kr$|molit\.|data\.go\.)/i,
+  언론: /(^|\.)(news|press|newsis|yna|mk\.co\.kr|hankyung|edaily|etnews|mt\.co\.kr|sedaily|cosmorning|beautynury|cosinkorea|cncnews|thebk|jangup|geniepark|cmn\.co\.kr|bokuennews|dailycosmetic|beautyhankook|hitnews|yakup|newswire)(\.|$)/i,
 };
 // 홈페이지 빌더 플랫폼. 영세 제조업체는 자기 도메인을 사지 않고 여기에 그냥 얹는 경우가 많다
 // (cellab.imweb.me 처럼). 여태 이것들을 '제작대행'으로 싸잡아 걸러서, 정작 찾아야 할
@@ -1394,10 +1394,9 @@ function inferEquipment(html, text) {
 async function siteDeepHeuristic(name, hpUrl, seeds) {
   let baseUrl = hpUrl;
   const seedList = [...(seeds || [])];
-  if (!baseUrl) { // 홈페이지 미확보 시 검색으로 확보 — 확정 실패면 최고점 후보라도 사용
+  if (!baseUrl) { // 홈페이지 미확보 시 검색으로 확보 — 확인된 곳이 없으면 읽지 않는다
     const hp = await findHomepage(name, {}).catch(() => null);
-    const best = hp && Array.isArray(hp.candidates) ? hp.candidates.find((c) => (c.score || 0) >= 2) : null;
-    const pickC = (hp && hp.proposed) ? hp.proposed : best;
+    const pickC = (hp && hp.proposed) || null;
     baseUrl = pickC ? pickC.url : null;
     // 검색결과가 가리킨 실제 내용 페이지를 씨앗으로 함께 넘김
     if (pickC && pickC.origLink) seedList.push(pickC.origLink);
@@ -1566,17 +1565,21 @@ function lcsLen(a, b) {
   }
   return best;
 }
+// '코스메틱'처럼 업계가 다 쓰는 말은 떼고 견준다 — 윈즈'코스메틱'과 '코스모닝'(업계 신문)이 앞 글자만으로 닮은 도메인이 됐다
+const DOM_KO = /코스메틱스?|코스메딕|화장품|코리아|인터내셔널|바이오|뷰티|컴퍼니|그룹/g, DOM_EN = /cosmetics?|korea|international|beauty|bio|company|group/g;
 function domainAffinity(korName, host) {
-  const dom = String(host || '').replace(/^www\./, '').split('.')[0];
-  const A = skeletonForms(hangulToLatin(stripCorp(korName)));
-  const B = skeletonForms(dom);
+  const dom = String(host || '').toLowerCase().replace(/^www\./, '').split('.')[0], name = stripCorp(korName).replace(/\s/g, '');
+  const domCore = dom.replace(DOM_EN, ''), full = (a, b) => [...a].some((x) => [...b].some((y) => Math.min(x.length, y.length) >= 5 && (x.includes(y) || y.includes(x))));
+  if (domCore.replace(/[^a-z]/g, '').length >= 2 && full(skeletonForms(hangulToLatin(name)), skeletonForms(dom))) return true;
+  const A = skeletonForms(hangulToLatin(name.replace(DOM_KO, '')).replace(DOM_EN, ''));
+  const B = skeletonForms(domCore);
   for (const a of A) {
     for (const b of B) {
       if (a.length < 3 || b.length < 3) continue;
       if (a.includes(b) || b.includes(a)) return true;
-      // 상호 일부만 딴 도메인(한국콜마 → kolmar)도 인정: 공통부분 3자 이상 + 짧은 쪽의 절반 이상
+      // 상호 일부만 딴 도메인(한국콜마 → kolmar)도 인정: 공통부분 3자 이상 + 짧은 쪽의 7할 이상
       const n = lcsLen(a, b);
-      if (n >= 3 && n >= Math.min(a.length, b.length) * 0.5) return true;
+      if (n >= 3 && n >= Math.min(a.length, b.length) * 0.7) return true;
     }
   }
   return false;
@@ -1722,6 +1725,39 @@ function reportAddrs(report) {
     .map((a) => String(a || '').trim()).filter(Boolean))];
 }
 
+// ── 이 업체의 홈페이지라고 말할 수 있는가 ──
+// 점수 합이 아니라 '무엇이 맞았는가'로 정한다. 사업자번호가 있거나, 상호가 본문에 있으면서 대표자·주소·전화·등록 출처·
+// 도메인·사이트 이름 가운데 하나가 더 맞아야 한다. 상호만 나온 곳(기사·명단·집계)은 홈페이지로 쓰지 않는다.
+const HP_REG = ['지역등록', '공장등록부', '채용사이트'];
+function hpSure(c, name) {
+  if (!c) return false; if (c.user) return true;
+  if (c.kind || hpSkipReason(c.host || domainOf(c.url))) return false;
+  const M = new Set(c.matches || []), any = (...k) => k.some((x) => M.has(x)), dom = M.has('도메인') && (!name || domainAffinity(name, c.host || domainOf(c.url)));
+  return any('사업자번호') || (any('상호') && (dom || any('대표자', '주소', '대표번호', '사이트 이름', ...HP_REG)))
+    || (any('대표번호') && (dom || any(...HP_REG))) || (any('대표자') && any('주소'));
+}
+// 확정은 못 해도 사람이 골라 볼 만한 후보 — 이름이나 등록 출처가 실제로 맞은 곳만
+const hpMaybe = (c, name) => !!c && !c.kind && !hpSkipReason(c.host || domainOf(c.url))
+  && ((c.matches || []).some((k) => ['상호', '사이트 이름', '대표번호', '사업자번호', ...HP_REG].includes(k)) || ((c.matches || []).includes('도메인') && domainAffinity(name || '', c.host || domainOf(c.url))));
+// 신문·기업정보 집계 사이트 — 도메인 목록에 없어도 본문의 표시로 알아본다
+function hpKindOf(text, c, bz) {
+  const n = (L) => L.filter((re) => re.test(text)).length;
+  if (n([/인터넷\s*신문/, /발행인/, /편집인/, /기사\s*제보/, /신문사업|정기간행물/, /청소년\s*보호\s*책임자/]) >= 2) return '언론';
+  if (n([/사업자(등록)?번호\s*(조회|검색)/, /기업\s*정보\s*(조회|검색|서비스)/, /기업\s*신용/, /(업체|기업)\s*검색/, /재무\s*정보\s*(조회|제공)/]) >= 2) return '사업자정보집계';
+  const link = String((c && c.origLink) || '');
+  if (bz && link.replace(/\D/g, '').includes(bz) || /기업정보|기업신용|신용분석|사업자번호/.test((c && c.title) || '')) return '사업자정보집계';
+  return null;
+}
+// 저장된 옛 리포트까지 같은 기준으로 다시 본다. 확인되지 않은 사이트를 읽은 결과(설비·인증·연혁)는 통째로 버린다
+function hpGuard(report) {
+  const h = report._homepage, nm = (report.meta || {}).vendor_name || '', S = report._siteDeep;
+  if (h && h.proposed && !hpSure(h.proposed, nm)) { h.proposed = null; h.reason = '확인된 홈페이지가 없습니다'; }
+  if (h && !h.proposed && /근접한 후보|유력한 후보/.test(h.reason || '')) h.reason = '확인된 홈페이지가 없습니다';
+  if (h && h.auto && !hpSure(h.auto, nm)) h.auto = null;
+  const p = h && h.proposed;
+  if (S && !S.loading && h !== undefined && !(h && h.wait) && S.base && !(p && domainOf(p.url) === domainOf(S.base))) delete report._siteDeep;
+}
+
 async function findHomepage(nm, corp, hpHints) {
   if (!getProxy()) return null;
   // 본점 주소만 보던 것을 확장 — 공장·제조소·연금·채용 근무지 주소를 모두 지역 단서로 쓴다
@@ -1827,18 +1863,18 @@ async function findHomepage(nm, corp, hpHints) {
   // 근거별 가중치 — 사업자번호가 가장 확실하고, 도메인·제목은 페이지 본문을 못 읽어도 얻을 수 있는 단서.
   // 지역등록: 네이버 지역검색은 사업자 등록정보 기반이라 사업자번호에 준하는 근거로 본다.
   // 지역: 본문에 소재 시·군이 나옴(주소 번지까지는 못 맞춰도 같은 고장의 같은 상호)
-  const W = { 사업자번호: 4, 지역등록: 4, 대표번호: 4, 공장등록부: 3, 채용사이트: 3, 상호: 3, 대표자: 3, 주소: 2, 도메인: 2, 제목: 2, 지역: 1, 업종: 1 };
+  const W = { 사업자번호: 4, '사이트 이름': 3, 지역등록: 4, 대표번호: 4, 공장등록부: 3, 채용사이트: 3, 상호: 3, 대표자: 3, 주소: 2, 도메인: 2, 제목: 2, 지역: 1, 업종: 1 };
   // 답이 없는 후보 하나(주소 변형마다 수 초씩)가 전체를 「찾는 중」에 묶어 두지 않게 한다 — 최대 40초,
   // 본문에서 확실한 근거가 나온 곳이 있으면 나머지는 3초만 더 기다린다
   let found; const enough = new Promise((r) => { found = () => setTimeout(r, 3000); setTimeout(r, 40000); });
   const scored = await Promise.all(cands.map(async (c) => {
     const load = (u) => Promise.race([fetchPageSmart(u), enough.then(() => ({ html: '', url: u, err: '응답 없음' }))]);
     // https/http · www 변형을 시도(국내 중소사 홈페이지는 http·www 전용이 흔함)
-    let got = await load(c.url);
+    let got = await load(c.url), deepUsed = false;
     // 루트가 프레임셋/스플래시라 내용이 빈약하면 검색결과가 가리킨 실제 내용 페이지도 시도
     if (c.origLink && c.origLink !== c.url) {
       const thin = !got.html || htmlToText(got.html).replace(/\s/g, '').length < 200;
-      if (thin) { const deep = await load(c.origLink); if (deep.html) got = deep; }
+      if (thin) { const deep = await load(c.origLink); if (deep.html) { got = deep; deepUsed = true; } }
     }
     const rawHtml = String(got.html || '');
     const url = got.url || c.url;                 // 실제 열린 주소로 갱신
@@ -1854,6 +1890,11 @@ async function findHomepage(nm, corp, hpHints) {
     if (addrCores.length && addrCores.some((a) => text.includes(a))) m.push('주소');
     else if (regions.length && regions.some((r) => text.includes(r))) m.push('지역');
     if (knownTels.length && knownTels.some((t) => text.replace(/\D/g, '').includes(t))) m.push('대표번호');
+    // 대문의 <title>·사이트 이름에 상호가 있으면 그 회사 사이트다(기사·명단 제목과 달리 대문에만 본다)
+    if (!deepUsed && nameCore) {
+      const st = [(rawHtml.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i) || [])[1], (rawHtml.match(/property=["']og:(?:site_name|title)["'][^>]*content=["']([^"']{0,200})/i) || [])[1]].filter(Boolean).join(' | ');
+      if (st.replace(/\s/g, '').includes(nameCore) && nameHits(st, nm).exact) m.push('사이트 이름');
+    }
     // 페이지를 못 읽어도 판단할 수 있는 단서 두 가지
     if (nameCore && title.includes(nameCore) && nameHits(c.title, nm).exact) m.push('제목');
     if (domainAffinity(nm, c.host)) m.push('도메인');
@@ -1865,29 +1906,21 @@ async function findHomepage(nm, corp, hpHints) {
     const score = m.reduce((s, k) => s + (W[k] || 1), 0);
     // 본문을 실제로 읽어 확인한 근거와, 페이지를 안 열고도 알 수 있는 근거(제목·도메인·등록)는
     // 무게가 다르다. 둘을 갈라 둬야 '본문에 상호가 없는데 확정된' 상황을 잡아낼 수 있다.
-    const BODY = new Set(['상호', '대표자', '사업자번호', '주소', '대표번호']);
+    const BODY = new Set(['상호', '사이트 이름', '대표자', '사업자번호', '주소', '대표번호']);
     const bodyHits = m.filter((k) => BODY.has(k));
     if (score >= 9 && bodyHits.some((k) => k !== '상호')) found();
-    return { ...c, url, matches: m, score, bodyHits, chars: text.length, html: rawHtml };
+    return { ...c, url, matches: m, score, bodyHits, kind: hpKindOf(rawText, c, bz) || undefined, chars: text.length, html: rawHtml };
   }));
   scored.sort((a, b) => b.score - a.score);
   // 4점 이상 = 강한 근거 1개 + 보조, 또는 보조 근거 2~3개. (예: 제목+도메인+업종 = 5)
   // 다만 본문 대조가 0건이면 확정하지 않는다. (주)셀랩 조회에서 icellab.com 이 제목(2)+
   // 지역등록(4) = 6점으로 확정됐는데, 정작 그 페이지 어디에도 상호가 없었다. 상호가 비슷한
   // 다른 회사이거나 자바스크립트로 그려지는 사이트인데, 어느 쪽인지 모른 채 확정한 셈이다.
-  const top = scored[0] || null;
-  const strong = top && top.score >= 4;
-  const proposed = strong && top.bodyHits.length ? top : null;
-  const reason = proposed ? null
-    : (strong
-      ? `가장 유력한 후보(${top.host})는 근거 ${top.score}점이지만 페이지 본문에서 상호·대표자·사업자번호·주소를 하나도 확인하지 못했습니다`
-        + (top.chars < 200
-          ? ' — 본문을 거의 읽지 못했습니다(자바스크립트로 그려지는 사이트일 수 있음). 직접 열어 확인하세요.'
-          : ' — 상호가 비슷한 다른 업체일 수 있습니다. 직접 열어 확인하세요.')
-      : (top
-        ? `가장 근접한 후보(${top.host})도 근거 ${top.score}점으로 확정 기준(4점)에 못 미쳤습니다`
-          + (top.matches.length ? ` — 확인된 근거: ${top.matches.join('·')}` : ' — 페이지에서 상호·대표자·사업자번호를 찾지 못했습니다')
-        : '대조할 후보가 없습니다'));
+  const proposed = scored.find((c) => c.score >= 4 && c.bodyHits.length && hpSure(c, nm)) || null;
+  const may = scored.filter((c) => hpMaybe(c, nm));
+  const reason = proposed ? null : may.length
+    ? `확인된 홈페이지가 없습니다. 상호가 비슷한 곳은 ${may.length}곳 있지만 대표자·주소·사업자번호가 맞는 곳이 없습니다`
+    : `확인된 홈페이지가 없습니다. 검색에 나온 ${scored.length}곳은 신문·기업정보·명단 등으로 이 업체의 사이트가 아닙니다`;
   // 확정 사이트에서만 인증·생산능력 추출(오매칭 사이트 정보 방지). 이미 받은 HTML 재사용.
   if (proposed) { try { proposed.extract = await extractSiteInfo(proposed.url, proposed.html); } catch { /* 무시 */ } }
   // 대표번호·대표메일 — 확정 사이트에서만(남의 사이트 연락처를 붙이지 않게)
@@ -2081,6 +2114,20 @@ async function bldUnitArea(B, units) {
   rows.sort((a, b) => units.indexOf(a.ho.replace('호', '')) - units.indexOf(b.ho.replace('호', '')));
   return { rows, missing, excl: rows.reduce((a, r) => a + r.excl, 0), common: rows.reduce((a, r) => a + r.common, 0) };
 }
+// 호수 없이 층만 적힌 입주 — 층별개요에서 그 층의 바닥면적을 더한다
+async function bldFloorArea(B, fl) {
+  const m = String(((B.parts && B.parts[0]) || B).key || '').match(/^(\d{5})(\d{5})-(\d)-(\d{4})(?:-(\d{4}))?$/);
+  if (!m) throw new Error('건축물대장 지번 키 없음');
+  const q = { sigunguCd: m[1], bjdongCd: m[2], platGbCd: m[3], bun: m[4], ...(m[5] ? { ji: m[5] } : {}), rows: '200' };
+  const get = async () => listOf(await proxyGet('bldFlr', q), ['response.body.items.item', 'body.items.item', 'body.items']).filter((x) => x && typeof x === 'object');
+  let all; try { all = await get(); } catch { await new Promise((r) => setTimeout(r, 1200)); all = await get(); }
+  const L = all.filter((x) => !/부속/.test(x.mainAtchGbCdNm || '') && !/옥탑/.test(x.flrGbCdNm || ''));
+  const rows = fl.map((n) => { const Z = L.filter((x) => (/지하/.test(x.flrGbCdNm || '') ? -1 : 1) * (Number(x.flrNo) || 0) === n);
+    return { ho: floorNm(n), name: floorNm(n), flr: floorNm(n), purpose: [...new Set(Z.map((x) => String(x.etcPurps || x.mainPurpsCdNm || '').trim()).filter(Boolean))].slice(0, 3).join(', '), excl: Z.reduce((a, x) => a + (bldNum(x.area) || 0), 0), common: 0 }; });
+  const got = rows.filter((r) => r.excl > 0);
+  if (!got.length) throw new Error('건축물대장 층별개요에 이 층의 면적이 없습니다');
+  return { rows: got, missing: rows.filter((r) => !r.excl).map((r) => r.ho), excl: got.reduce((a, r) => a + r.excl, 0), common: 0, floor: true };
+}
 // 같은 건물(도로명+건물번호)을 가리키는 주소 글만 — 본점이 다른 빌딩의 호실이어도 공장 몫으로 섞지 않는다
 const bldRoadKey = (s) => { const m = String(s || '').match(/([가-힣A-Za-z0-9]+(?:로|길))\s*(\d+(?:-\d+)?)/); return m ? `${m[1]}${m[2]}` : ''; };
 function unitTextsFor(siteAddr, texts) {
@@ -2092,6 +2139,8 @@ async function bldAttachUnit(B, siteAddr, texts) {
   const U = unitTenantOf(unitTextsFor(siteAddr, texts), B);
   if (U && U.units.length) {
     try { U.area = await bldUnitArea(B, U.units); } catch (e) { U.area = { err: e.message }; }
+  } else if (U && U.fl) {
+    try { U.area = await bldFloorArea(B, U.fl); } catch (e) { U.area = { err: e.message }; }
   }
   B.unit = U || null;
   return B;
@@ -5476,6 +5525,7 @@ function foundFromPages(pages, name) {
   };
   const f = hit(strong) || hit([new RegExp(`\\bsince\\s*${Y}()`, 'gi')]);
   if (!f) return null;
+  f.self = (!!core && new RegExp(core).test(f.ev.replace(/\s/g, ''))) || /(회사|당사)\s*(설립|창립|창업)|(설립|창립)\s*(일자|연도|년도|연월일|일)/.test(f.ev);
   // 법인이 갈라지거나 바뀐 해 — 등기 설립일이 늦은 까닭이 된다
   for (const pg of pages) { const m = String(pg.t || '').match(new RegExp(`${Y}(?:(?!${Y})[\\s\\S]){0,160}?(법인\\s*분할|인적\\s*분할|물적\\s*분할|분할\\s*신설|법인\\s*전환)`)); if (m) { f.re = { y: Number(m[1]), why: m[m.length - 1].replace(/\s+/g, ' ') }; break; } }
   return f;
@@ -5486,18 +5536,35 @@ function siteStart(R, addr) {
   const M = (R && R.meta) || {}, k = roadNo(addr), L = []; if (!k) return null;
   const add = (d, w) => { const m = String(d || '').match(/^((?:19|20)\d{2})-?(\d{2})/); if (m) L.push({ d: `${m[1]}-${m[2]}`, w }); };
   (((M.air || {}).rows) || []).filter((r) => roadNo(r.addr) === k).forEach((r) => add(r.permit, '배출시설 허가'));
-  const B = M.bld || {}; (B.parts && B.parts.length ? B.parts : [B]).filter((p) => p && !p.collective && roadNo(p.road || p.queried) === k).forEach((p) => add(p.firstApr, '건물 사용승인'));
+  const B = M.bld || {}; (B.parts && B.parts.length ? B.parts : [B]).filter((p) => p && !p.collective && !B.unit && roadNo(p.road || p.queried) === k).forEach((p) => add(p.firstApr, '건물 사용승인'));
   if (!L.length) (((M.workforce || {}).sites) || []).filter((r) => roadNo(r.addr) === k).forEach((r) => add(r.est, '보험 성립'));
   return L.sort((a, b) => a.d.localeCompare(b.d))[0] || null;
 }
 function foundedOf(R) {
   const f = ((R && R.basic) || []).find((x) => x.key === '설립일 / 등록일' && x.value), off = f ? String(f.value) : '', oy = Number(off.slice(0, 4)) || null;
-  const w = ((((R && R._siteDeep) || {}).data) || {}).founded;
-  if (w && w.y && (!oy || w.y < oy)) return { y: w.y, d: w.m ? `${w.y}-${w.m}` : `${w.y}`, home: true, page: w.page, ev: w.ev, off, why: w.re && w.re.y === oy ? w.re.why : '' };
+  const w = ((((R && R._siteDeep) || {}).data) || {}).founded, reg = !!f && /금융위/.test(f.source || '');   // 금융위 = 법인 등기의 설립일
+  // 홈페이지 연혁은 이 업체가 주어로 적혀 있거나(상호·설립일 항목), 분할·법인 전환이 확인될 때만 앞세운다
+  const ok = w && w.y && (!oy || w.y < oy) && (w.self || w.re || (oy && oy - w.y <= 1));
+  if (!ok && f && !reg) {
+    // 등기 설립일이 없으면 날짜가 확실한 공적 기록 가운데 가장 이른 것을 쓴다(허가일을 설립일이라고 부르지 않는다)
+    const L = [{ d: off, w: '제조업 허가' }]; (((R.meta || {}).workforce || {}).sites || []).forEach((x) => { if (/^(19|20)\d{2}-\d{2}/.test(x.est || '')) L.push({ d: x.est, w: '고용·산재보험 성립' }); });
+    L.sort((a, b) => a.d.localeCompare(b.d)); const e = L[0];
+    return { y: Number(e.d.slice(0, 4)), d: e.d, home: false, off, est: e.w, recs: L.filter((x, i) => L.findIndex((y) => y.w === x.w) === i) };
+  }
+  if (ok) return { y: w.y, d: w.m ? `${w.y}-${w.m}` : `${w.y}`, home: true, page: w.page, ev: w.ev, off, why: w.re && w.re.y === oy ? w.re.why : '' };
   if (!oy) return null;
   const e = ((((R.meta || {}).mfds_sites) || []).map((x) => siteStart(R, x.addr)).filter(Boolean).map((x) => Number(x.d.slice(0, 4))).sort((a, b) => a - b))[0];
   return { y: oy, d: off, home: false, off, early: e && e < oy ? e : null };
 }
+// ── 제조업 허가에 적힌 상세 주소(층·호) ── 좌표와 대장은 건물번호까지로 찾지만, 보여 줄 때는 허가증 그대로 층·호까지 적는다
+function addrFull(R, addr) {
+  const a = String(addr || ''), k = bldRoadKey(a), s = k && !/층|\d\s*호/.test(a) ? (((R && R.meta) || {}).mfds_sites || []).filter((x) => x && bldRoadKey(x.addr) === k && x.detail) : [];
+  const d = [...new Set(s.map((x) => String(x.detail).replace(/\s*\([가-힣0-9]+(?:동|가|리)\)\s*/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')).filter(Boolean))].join(' / ');
+  return d ? `${a.replace(/\s*\([^)]*\)\s*$/, '')} ${d}` : a;
+}
+const visitAddrFull = (R) => addrFull(R, (((R || {}).meta) || {}).visit_addr || '');
+// 명단의 번지 주소(ad)에는 층·호가 빠져 있다 — 같은 건물이면 허가증 주소(a)를 그대로 쓴다
+const ledAddr = (r) => (r.a && r.ad && bldRoadKey(r.a) && bldRoadKey(r.a) === bldRoadKey(r.ad) && r.a.length > r.ad.length ? r.a.replace(/\s+,/g, ',') : r.ad || r.a || '');
 // ── 폐수처리 시설 ── 세척수가 나오는 제조 공정이 있다는 근거. 지자체 등재, 건축물대장의 폐수처리 건물, 홈페이지 표기 순으로 본다
 const WW_RE = /폐수/;
 function wwEvidence(R) {
@@ -6461,13 +6528,13 @@ function renderHomepageInto(box, hp) {
     }
   } else {
     // 왜 확정 못 했는지 밝힌다 — 후보가 없어서인지, 있는데 근거가 약해서인지는 대응이 다르다.
-    html += `<div class="hp-none">${esc(hp.reason || '확정 기준(신뢰점수 4점) 미달')}`
+    html += `<div class="hp-none">${esc(hp.reason || '확인된 홈페이지가 없습니다')}`
       + `<br>아래 후보를 직접 확인하거나, 심층분석의 <b>주소 직접 입력</b>을 쓰세요.</div>`;
     const sk = hp.skipped && Object.keys(hp.skipped).length
       ? Object.entries(hp.skipped).map(([k, v]) => `${k} ${v}`).join(' · ') : null;
     if (sk) html += `<div class="hp-skip">제외한 검색결과: ${esc(sk)} — 채용·집계·제작대행 사이트는 업체 홈페이지가 아니라 후보에서 뺍니다.</div>`;
   }
-  const others = (hp.candidates || []).filter((c) => !p || c.host !== p.host);
+  const others = (hp.candidates || []).filter((c) => (!p || c.host !== p.host) && hpMaybe(c, currentReport && currentReport.meta && currentReport.meta.vendor_name));
   if (others.length) {
     html += `<details class="hp-cands-d"><summary>다른 후보 ${others.length}곳 보기</summary><div class="hp-cands">` + others.map((c) =>
       `<a href="${esc(c.url)}" target="_blank" rel="noopener" class="hp-cand">${esc(c.host)}${c.matches.length ? ` <b>${c.matches.join('·')}</b>` : ''}${c.score ? ` <em>${c.score}점</em>` : ''}</a>`).join('') + `</div></details>`;
@@ -6994,7 +7061,7 @@ function bizEvents(report) {
   const push = (d, label, kind, extra) => { if (d && !ev.some((e) => e.d === d && e.label === label)) ev.push({ d, label, kind, ...(extra || {}) }); };
   push(dOf(bv('제조업 등록')), '제조업 허가', 'lic');
   { const F = foundedOf(report); if (F && F.home) push(F.d.length > 4 ? F.d : `${F.y}-01`, '최초 설립', 'site', { dl: F.d, why: `홈페이지 연혁: ${F.ev}` });
-    push(dOf(bv('설립일 / 등록일')), F && F.home ? `지금 법인 설립${F.why ? ` (${F.why})` : ''}` : '법인 설립', 'corp'); }
+    if (!(F && F.est)) push(dOf(bv('설립일 / 등록일')), F && F.home ? `지금 법인 설립${F.why ? ` (${F.why})` : ''}` : '법인 설립', 'corp'); }
   push(dOf(bv('사업자등록 시점')), '사업자등록(웹)', 'corp');
   push(dOf(bv('책임판매업 등록')), '책임판매업', 'sale');
   const W = M.workforce;
@@ -7273,8 +7340,8 @@ function printSummary(report) {
   const archM2 = uEx !== undefined ? uEx : (m.bld && m.bld.arch) || null;
   const arch = archM2 ? Math.round(archM2 / 3.305785) : null;
   const airC = m.air && m.air.rows ? m.air.rows.find((r) => r.atSite && !r.isClosed) : null;
-  const plant = [arch ? `${arch.toLocaleString()}평` : uEx === null ? '호실 확인' : '—',
-    `${arch ? `${uEx !== undefined ? '입주 호실 전용' : '건축면적'} ${Math.round(archM2).toLocaleString()}㎡` : uEx === null ? '오피스형 건물 입주 — 건물 전체 면적 아님' : '면적 미확인'}${airC ? ` · 대기 ${airC.kind || ''}${airC.days ? `, 연 ${airC.days}일` : ''}` : ''}`];
+  const plant = [arch ? `${arch.toLocaleString()}평` : uEx === null ? `${unitWord(m.bld.unit)} 확인` : '—',
+    `${arch ? `${uEx !== undefined ? `입주 ${unitWord(m.bld.unit)}` : '건축면적'} ${Math.round(archM2).toLocaleString()}㎡` : uEx === null ? '오피스형 건물 입주 — 건물 전체 면적 아님' : '면적 미확인'}${airC ? ` · 대기 ${airC.kind || ''}${airC.days ? `, 연 ${airC.days}일` : ''}` : ''}`];
   const mix = relMix(report);
   const cut = (t) => { const x2 = String(t).split(/ — |\. /)[0]; return x2.length > 46 ? `${x2.slice(0, 45)}…` : x2; };
   const asks = buildVisitChecklist(report).filter((i) => i.pri === 'high').slice(0, 2).map((i) => cut(i.text));
@@ -7284,7 +7351,7 @@ function printSummary(report) {
   sec.setAttribute('aria-hidden', 'true');
   sec.innerHTML = `<div class="ps-lbl">업체 연혁 · 사전검증 요약 · 종합판정 ${Q.grade === 'D' ? '검토불가' : esc(Q.grade)}</div>`
     + `<h1 class="ps-h">${esc(head)}</h1>`
-    + `<p class="ps-sub">${[bv('제조업 등록') ? `제조업 허가 ${esc((bv('제조업 등록').match(/(19|20)\d{2}/) || [''])[0])}` : '', ((F) => (!F ? '' : F.home ? `설립 ${F.y}${F.off ? ` (지금 법인 ${esc(F.off.slice(0, 4))})` : ''}` : `법인 설립 ${F.y}`))(foundedOf(report)), W && W.mfgSiteN ? `제조소 ${W.mfgSiteN}곳` : '', bv('사업자등록번호') ? `사업자 ${esc(bv('사업자등록번호'))}` : ''].filter(Boolean).join(' · ')}</p>`
+    + `<p class="ps-sub">${[bv('제조업 등록') ? `제조업 허가 ${esc((bv('제조업 등록').match(/(19|20)\d{2}/) || [''])[0])}` : '', ((F) => (!F ? '' : F.home ? `설립 ${F.y}${F.off ? ` (지금 법인 ${esc(F.off.slice(0, 4))})` : ''}` : F.est ? `설립 ${F.y} (${F.est} 기준)` : `법인 설립 ${F.y}`))(foundedOf(report)), W && W.mfgSiteN ? `제조소 ${W.mfgSiteN}곳` : '', bv('사업자등록번호') ? `사업자 ${esc(bv('사업자등록번호'))}` : ''].filter(Boolean).join(' · ')}</p>`
     + (ev.length >= 2 ? `<div class="ps-tl">${timelineSvg(ev, 680)}</div>` : '')
     + `<div class="ps-charts">`
     + (revSvg ? `<div><h4>매출 (억 원)${hs.some((x) => x.src === 'ext') ? ' <small>· *는 외부 사이트 값</small>' : ''}</h4>${revSvg}</div>` : '')
@@ -7730,7 +7797,14 @@ function buildVisitChecklist(report) {
   // 확인사항으로 자동으로 올린다.
   const areaF = (report.capacity || []).find((x) => x.key === '공장 건축면적 (건평)' && x.value);
   const unitB = report.meta && report.meta.bld && report.meta.bld.unit;
-  if (unitB) {
+  { const P = report.meta && report.meta.bld && report.meta.bld.flPart;
+    if (!unitB && P) add('mid', '설비', `허가 주소에는 ${P.floors ? `지상 ${P.floors}층 건물 가운데 ` : ''}${P.fl.map(floorNm).join('·')}${P.part ? ' 일부' : ''}만 적혀 있습니다 — 나머지 층은 누가 쓰는지, 건물이 자가인지 임차인지 확인하세요`, `제조업 허가 주소 ${visitAddrFull(report)}`, '건물 전체 면적을 업체 크기로 오해하기 쉽습니다', '기준정보'); }
+  if (unitB && unitB.fl) {
+    const ex = unitB.area && unitB.area.excl, nm0 = unitName(unitB);
+    add('high', '설비', `건물 전체가 아니라 ${nm0}만 쓰는 오피스형 입주 업체로 보입니다 — ${nm0}${unitB.flPart ? '의 어느 구역까지' : ' 전체를 쓰는지 일부만'} 쓰는지, 다른 층이나 외부에 창고가 있는지, 화물 엘리베이터와 하역장을 다른 업체와 함께 쓰는지 확인하세요`,
+      `제조업 허가 주소 ${visitAddrFull(report)}${unitB.floors ? `, 지상 ${unitB.floors}층 건물` : ''}${ex ? `, ${nm0.replace(/ 일부$/, '')} 바닥면적 약 ${Math.round(ex / 3.305785).toLocaleString()}평` : ''}`,
+      '위층 작업장은 자재와 완제품이 모두 승강기로 오르내려 한 번에 받을 수 있는 물량과 입고 시간이 제한될 수 있습니다', '기준정보');
+  } else if (unitB) {
     add('high', '설비', `오피스형 건물${unitB.kic ? '(지식산업센터)' : ''} 입주 사업장입니다 — 실제로 쓰는 호실·전용면적, 추가 창고 임차 여부, 공용 하역장·화물 엘리베이터 사용 조건을 확인하세요`,
       `주소에 ${unitB.units.length ? `${unitB.units.join('·')}호` : '호실'} 명시${unitB.bname ? ` · ${unitB.bname}` : ''}`,
       '건물 전체 면적을 업체 크기로 오해하기 쉽고, 공용 시설은 입고 시간·차량 크기가 제한될 수 있습니다', '기준정보');
@@ -7740,9 +7814,9 @@ function buildVisitChecklist(report) {
     if (isFinite(py) && py < 300) {
       add(py < 100 ? 'high' : 'mid', '설비',
         py < 100
-          ? `건평 약 ${py}평 — 자재·완제품 보관 공간과 상하차 방식(도크 유무·지게차·수작업), 대형 화물차 진입·회차 가능 여부를 확인하세요`
-          : `건평 약 ${py}평 — 5톤 이상 화물차 진입·회차 공간과 상하차 도크 유무, 자재 보관 구역 분리 여부를 확인하세요`,
-        `공장등록 신고 면적 ${areaF.value}`,
+          ? `${unitB ? `입주 ${unitWord(unitB)}` : '건평'} 약 ${py}평 — 자재·완제품 보관 공간과 상하차 방식(도크 유무·지게차·수작업), 대형 화물차 진입·회차 가능 여부를 확인하세요`
+          : `${unitB ? `입주 ${unitWord(unitB)}` : '건평'} 약 ${py}평 — 5톤 이상 화물차 진입·회차 공간과 상하차 도크 유무, 자재 보관 구역 분리 여부를 확인하세요`,
+        `${areaF.source || '신고'} 면적 ${areaF.value}`,
         py < 100
           ? '보관 공간이 부족하면 한 번에 받을 수 있는 물량이 제한되고, 소형차 분할 배송으로 물류비가 올라갑니다'
           : '도크가 없으면 하차에 시간이 더 걸리고 파손 위험도 커집니다',
@@ -7817,7 +7891,7 @@ function buildVisitChecklist(report) {
     const items0 = deep.production_items;
     if (items0 && items0.length) add('low', '제품', '게재된 대표 생산품의 실제 납품처·수량·재구매 여부 확인', `게재 생산품 ${items0.length}건`, '레퍼런스는 단발성 샘플인 경우가 있음');
   } else {
-    add('mid', '제품', '취급 제형·대표 생산품·보유 설비를 홈페이지/자료로 확인 (심층분석 미실행)', '아래 「심층분석 실행」을 누르면 자동으로 채워짐', '');
+    add('mid', '제품', '취급 제형·대표 생산품·보유 설비를 회사소개서로 확인', report._homepage && report._homepage.proposed ? '홈페이지에서 읽은 내용 없음' : '확인된 홈페이지 없음', '');
   }
 
   // ── ④ 제조원/납품 언급 → 레퍼런스 검증 ──
@@ -8241,10 +8315,10 @@ function renderAreaCompare(report) {
       const U = B.unit, ex = U.area && U.area.excl;
       const r = ex && R && R.arch ? ex / R.arch : null;
       body.innerHTML = `<div class="ac-head">${ex
-        ? `<b>${nm}</b>의 호실 전용면적은 약 <em>${toPy(ex).toLocaleString()}평</em>${r ? ` — 한국콜마 세종 건축면적의 <em>약 ${r < 0.01 ? (r * 100).toFixed(2) : (r * 100).toFixed(1)}%</em>` : ''}입니다`
+        ? `<b>${nm}</b>의 ${U.fl ? `입주 층(${esc(unitName(U))}) 바닥면적` : '호실 전용면적'}은 약 <em>${toPy(ex).toLocaleString()}평</em>${r ? ` — 한국콜마 세종 건축면적의 <em>약 ${r < 0.01 ? (r * 100).toFixed(2) : (r * 100).toFixed(1)}%</em>` : ''}입니다`
         : `<b>${nm}</b>은(는) ${U.bname ? `「${esc(U.bname)}」 ` : ''}입주 사업장이라 건물 전체 면적으로 비교하지 않습니다`}</div>`
-        + `<div class="ac-foot">${ic('tri')}주소에 ${U.units.length ? `${esc(U.units.join('·'))}호` : '호실'}가 적힌 오피스형 건물 입주입니다. 건물 전체(건축면적 약 ${toPy(B.arch).toLocaleString()}평)는 여러 회사가 나눠 씁니다`
-        + `${ex ? ' — 위 값은 건축물대장 전유부의 호실 면적입니다' : ' — 호실 면적은 방문 때 확인하세요'}. ${refFoot(R)}.</div>`;
+        + `<div class="ac-foot">${ic('tri')}주소에 ${esc(unitName(U))}${U.fl ? '만' : '가'} 적힌 오피스형 건물 입주입니다. 건물 전체(건축면적 약 ${toPy(B.arch).toLocaleString()}평)는 여러 회사가 나눠 씁니다`
+        + `${ex ? (U.fl ? ' — 위 값은 건축물대장 층별개요의 그 층 바닥면적으로, 실제로는 그중 일부만 쓸 수 있습니다' : ' — 위 값은 건축물대장 전유부의 호실 면적입니다') : ` — ${unitWord(U)} 면적은 방문 때 확인하세요`}. ${refFoot(R)}.</div>`;
       box.classList.remove('go', 'manual', 'still');
       return;
     }
@@ -8519,7 +8593,7 @@ function renderAreaTab(report) {
         + (ui.err ? `<div class="nb-oerr" role="alert">${esc(ui.err)}</div>` : '<div class="nb-ohint">건축물대장은 지번 기준이라 <b>지번(○○리 123-4)</b>을 넣으면 가장 정확합니다. 도로명(○○로 12)도 됩니다.</div>')
         + '</form>';
     }
-    return `<div class="nb-origin-line"><b class="nb-oname">${esc(nm)}</b><span class="nb-oaddr">(${esc(curAddr || '주소 없음')})</span>`
+    return `<div class="nb-origin-line"><b class="nb-oname">${esc(nm)}</b><span class="nb-oaddr">(${esc(addrFull(report, curAddr) || '주소 없음')})</span>`
       + (ov && ov.addr ? '<span class="nb-oedited">수정한 주소</span>' : '')
       + `<button type="button" class="nb-btn sm" data-act="at-edit">주소 수정</button>`
       + (ov ? '<button type="button" class="nb-btn sm" data-act="at-reset">원래 주소로</button>' : '')
@@ -8566,15 +8640,17 @@ function renderAreaTab(report) {
     const U = B && B.unit;
     if (!U) return '';
     const A = U.area;
-    const where = `${U.bname ? `「${esc(U.bname)}」 ` : ''}${U.kic ? '지식산업센터 ' : ''}${U.units.length ? `<b>${esc(U.units.join('·'))}호</b>` : '일부 호실'}`;
-    const rows = A && A.rows ? '<div class="at-tw"><table class="at-tbl"><thead><tr><th>호실</th><th>층</th><th>용도</th><th class="n">전용면적</th><th class="n">공용 포함</th></tr></thead><tbody>'
+    const where = `${U.bname ? `「${esc(U.bname)}」 ` : ''}${U.kic ? '지식산업센터 ' : ''}<b>${esc(unitName(U))}</b>`;
+    const rows = A && A.rows && U.fl ? '<div class="at-tw"><table class="at-tbl"><thead><tr><th>입주 층</th><th>대장 용도</th><th class="n">층 바닥면적</th></tr></thead><tbody>'
+      + A.rows.map((r) => `<tr><td>${esc(r.ho)}</td><td>${esc(r.purpose)}</td><td class="n">${py(r.excl)}평<small>${m2(r.excl)}</small></td></tr>`).join('') + '</tbody></table></div>'
+      : A && A.rows ? '<div class="at-tw"><table class="at-tbl"><thead><tr><th>호실</th><th>층</th><th>용도</th><th class="n">전용면적</th><th class="n">공용 포함</th></tr></thead><tbody>'
       + A.rows.map((r) => `<tr><td>${esc(r.ho)}<small>대장 ${esc(r.name)}${r.alt && r.alt.length ? ` · 같은 번호 다른 구역 ${esc(r.alt.join(', '))}` : ''}</small></td><td>${esc(r.flr)}</td><td>${esc(r.purpose)}</td><td class="n">${py(r.excl)}평<small>${m2(r.excl)}</small></td><td class="n">${py(r.excl + r.common)}평<small>${m2(r.excl + r.common)}</small></td></tr>`).join('')
       + (A.rows.length > 1 ? `<tr class="fac"><td colspan="3"><b>합계</b></td><td class="n"><b>${py(A.excl)}평</b><small>${m2(A.excl)}</small></td><td class="n">${py(A.excl + A.common)}평<small>${m2(A.excl + A.common)}</small></td></tr>` : '')
       + '</tbody></table></div>' : '';
     return `<div class="at-unit"><h4 class="at-sub">${ic('tri')}오피스형 건물 입주</h4>`
       + `<p class="at-unit-lead">${where} 입주로 보입니다. 아래 「건물 전체」 면적은 여러 회사가 함께 쓰는 건물 값이라 <b>이 업체의 크기가 아닙니다</b>.`
-      + `${A && A.excl ? ` 주소에 적힌 호실의 건축물대장 전유부 면적은 <b>전용 약 ${py(A.excl)}평</b> (${m2(A.excl)})입니다.` : ' 호실 전용면적은 건축물대장 전유부나 임대차계약서로 확인하세요.'}`
-      + `${A && A.missing && A.missing.length ? ` 대장에서 못 찾은 호실: ${esc(A.missing.join('·'))}호.` : ''}${A && A.err ? ` <small>(전유부 조회: ${esc(A.err)})</small>` : ''}`
+      + `${A && A.excl ? ` ${U.fl ? `건축물대장 층별개요의 ${esc(unitName(U).replace(/ 일부$/, ''))} 바닥면적은 <b>약 ${py(A.excl)}평</b> (${m2(A.excl)})입니다. 한 층을 나눠 쓰면 이보다 작습니다.` : `주소에 적힌 호실의 건축물대장 전유부 면적은 <b>전용 약 ${py(A.excl)}평</b> (${m2(A.excl)})입니다.`}` : ` ${unitWord(U)} 면적은 임대차계약서로 확인하세요.`}`
+      + `${A && A.missing && A.missing.length ? ` 대장에서 못 찾은 ${unitWord(U)}: ${esc(A.missing.join('·'))}${U.fl ? '' : '호'}.` : ''}${A && A.err ? ` <small>(면적 조회: ${esc(A.err)})</small>` : ''}`
       + ' 창고 임차·추가 호실·공용 하역장 사용 여부는 방문 때 확인하세요.</p>' + rows + '</div>';
   };
   // 화물차 입차 예상 — 대지면적에서 건축면적(건평)을 뺀 마당 넓이로만 대략 가늠한다
@@ -8703,8 +8779,8 @@ function renderAreaTab(report) {
   };
   const areaSrc = () => (B ? [
     `국토부 건축물대장 ${esc(B.src || '표제부')} — ${esc(B.jibun || '')} 지번${parts.length > 1 ? ` 외 ${parts.length - 1}개 필지 합산` : ''} (조회 주소: ${esc(curAddr)})`,
-    B.unit ? '호실 면적: 건축물대장 전유부(호실별 전유·공용 면적)' : '',
-    (B.collective || B.unit) ? '집합건물(지식산업센터 등)은 표의 면적이 건물 전체입니다 — 업체가 쓰는 호실은 훨씬 작습니다' : '',
+    B.unit ? (B.unit.fl ? '입주 층 면적: 건축물대장 층별개요의 층 바닥면적(업체 전용면적이 아님)' : '호실 면적: 건축물대장 전유부(호실별 전유·공용 면적)') : '',
+    (B.collective || B.unit) ? '여러 업체가 함께 쓰는 건물은 표의 면적이 건물 전체입니다 — 이 업체가 쓰는 공간은 훨씬 작습니다' : '',
     '대장 면적은 사용승인 당시 신고값입니다 — 무단 증축·가설 건물은 빠져 있을 수 있습니다',
     '시설 연식·규모 구간: 동별 사용승인일과 연면적으로 판단했습니다(20,000㎡ 이상 대형 · 5,000 이상 중형 · 1,000 이상 중소형)',
     '공장이 여러 필지에 걸쳐 있으면 「필지·동별 내역」에서 필지를 추가해 합산하세요',
@@ -8722,7 +8798,7 @@ function renderAreaTab(report) {
   const paint = () => {
     const sg = typeof sgPlace === 'function';
     const U = B && B.unit;
-    const areaBadge = !B ? '' : U ? (U.area && U.area.excl ? `<span class="sg-chip warn">호실 약 ${py(U.area.excl)}평</span>` : '<span class="sg-chip warn">호실 확인 필요</span>')
+    const areaBadge = !B ? '' : U ? (U.area && U.area.excl ? `<span class="sg-chip warn">${unitWord(U)} 약 ${py(U.area.excl)}평</span>` : `<span class="sg-chip warn">${unitWord(U)} 확인 필요</span>`)
       : `<span class="sg-chip info">건평 약 ${py(B.arch)}평</span>`;
     const more = B ? `<details class="at-more"${ui.more ? ' open' : ''}><summary>필지·동별 내역 <small>${parts.length}개 필지 · ${(B.bldgs || []).length}동</small></summary>${lotsHtml()}${bldgHtml()}</details>` : '';
     const area = { html: `${sitesHtml()}${sumHtml()}${warnHtml()}${sg ? sgScaleAsks(B) : ''}${more}`, src: areaSrc(), badge: areaBadge };
@@ -9029,9 +9105,9 @@ function render(report, opts = {}) {
   if (fromLoading) { root.classList.remove('rp-in'); void root.offsetWidth; root.classList.add('rp-in'); }
 
   const m = report.meta;
-  repairExtProfit(report);
+  repairExtProfit(report); hpGuard(report);
   // 예전에 저장한 리포트 — 오피스형 건물 입주 판단이 없으면 남은 주소 글로 다시 판단하고 면적 칸도 고친다
-  if (m && m.live && m.bld && m.bld.arch && m.bld.unit === undefined && typeof unitTenantOf === 'function') {
+  if (m && m.live && m.bld && m.bld.arch && (m.bld.unit === undefined || (m.bld.unit === null && m.bld.flPart === undefined)) && typeof unitTenantOf === 'function') {
     m.bld.unit = unitTenantOf(unitTextsFor(m.bld.queried || m.visit_addr, [m.bld.queried, ...reportUnitTexts(report)]), m.bld);
     const cap = report.capacity || [], i = cap.findIndex((x) => x.key === '공장 건축면적 (건평)');
     if (m.bld.unit && i >= 0 && window.areaFieldFromBld) cap[i] = window.areaFieldFromBld({ ok: true, data: m.bld }, null, null, cap[i].as_of || new Date().toISOString().slice(0, 10));
@@ -9362,12 +9438,9 @@ function render(report, opts = {}) {
       report._siteDeep = L;
       paintDeep(L);
       if (typeof sheetSync === 'function') sheetSync(report, ['hp']);
-      // 확정 사이트 우선. 확정 실패라도 최고점 후보(2점 이상)가 있으면 그걸로라도 분석한다
-      // — "홈페이지 미확보"로 아무것도 못 보여주는 것보다 낫고, 출처는 화면에 그대로 표시된다.
+      // 확인된 사이트만 읽는다 — 근거가 모자란 후보를 대신 읽었다가 업계 신문의 창간 연도가 업체 설립일로 들어간 일이 있다
       const hp = report._homepage;
-      const best = hp && !hp.proposed && Array.isArray(hp.candidates)
-        ? hp.candidates.find((c) => (c.score || 0) >= 2) : null;
-      const pickC = (hp && hp.proposed) ? hp.proposed : best;
+      const pickC = (hp && hp.proposed) || null;
       const hpUrl = url || (pickC ? pickC.url : '');
       // 검색결과가 가리킨 실제 내용 페이지(origLink)를 씨앗으로 — 루트가 프레임셋이어도 본문 확보
       const seeds = [];
@@ -9428,7 +9501,7 @@ function render(report, opts = {}) {
       // 홈페이지를 찾았으면 무료 분석은 바로 돌린다 — 버튼을 눌러야만 설비·인증이 보이던 것을 없앤다(업체당 한 번)
       const autoDeep = () => {
         const hp = report._homepage;
-        const okHp = hp && (hp.proposed || (Array.isArray(hp.candidates) && hp.candidates.some((c) => (c.score || 0) >= 2)));
+        const okHp = hp && hp.proposed;
         if (!okHp || report._deepAuto || report._siteDeep || currentReport !== report || !getProxy() || !sdBox.isConnected) return;
         Object.defineProperty(report, '_deepAuto', { configurable: true, value: true });
         runDeep(undefined, true);
