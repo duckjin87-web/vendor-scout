@@ -32,7 +32,7 @@ jobs:
           const n = (t) => { const s = String(t).replace(/\r?\n/g, ' ⏎ '); for (let i = 0; i < Math.min(s.length, 14000); i += 3500) console.log('HP| ' + s.slice(i, i + 3500)); };
           const site = process.env.SITE.replace(/\/$/, ''), [name, pick] = process.env.NAME.split('|');
           const b = await chromium.launch({ channel: 'chrome' }); const page = await b.newPage({ viewport: { width: 1280, height: 900 } });
-          page.on('pageerror', (e) => n('pageerror ' + e.message));
+          page.on('pageerror', (e) => n('pageerror ' + String(e.stack || e.message).slice(0, 900)));
           page.on('response', (r) => { if (r.status() >= 400) n(`http ${r.status()} ${decodeURIComponent(r.url()).replace(site, '').slice(0, 170)}`); });
           await page.goto(site + '/'); await page.evaluate((s) => { localStorage.clear(); localStorage.setItem('vs_proxy', s + '/api/proxy'); }, site);
           await page.reload(); await page.waitForTimeout(1500); n('build ' + await page.evaluate(() => BUILD));
