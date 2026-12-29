@@ -471,22 +471,26 @@ const shChips = (id, A) => { const n = {}; A.forEach((x) => { n[x.c] = (n[x.c] |
 // 제목과 요약문에서 이 업체 이름이 들어 있는 문장만 읽는다. 다른 회사 기사에 이름만 스친 것과 주가 기사는 빼고, 같은 내용의 기사는 하나로 묶는다.
 const DG_WARN = ['주의할 소식', /리콜|판매\s*중지|영업\s*정지|행정\s*처분|과징금|제재|적발|소송|피소|고발|영업\s*손실|적자|자본\s*잠식|부도|회생\s*절차|파산|구조조정|제품\s*회수|회수\s*(조치|명령|대상)/];
 const DG_WIN = [['신용등급', /신용\s*등급|신용도|등급\s*전망/], ['실적', /최대\s*실적|호실적|실적\s*(개선|호조|성장)|(매출|영업이익|이익|순이익)[^.]{0,24}(증가|성장|늘|돌파|넘어|경신|최대|개선)|흑자\s*전환|성장세/],
-  ['수상·선정', /수상|혁신상|금상|은상|대상을|어워드|상을 받|우수\s*기업|선정(?!\S*기준)/], ['인증·특허', /(CGMP|ISO\s?\d+|할랄|비건|GMP|FDA|OTC)[^.]{0,20}(획득|취득|인증|승인|적합|통과)|인증[을를]?\s*(획득|취득)|특허[^.]{0,10}(등록|출원|취득)/i]];
-const DG_WAY = [['인수·투자', /인수|합병|투자\s*(유치|계획|한다|했|를)|지분\s*(인수|취득)|상장(?!사|폐지)|유상증자|합작/], ['생산 확대', /증설|신공장|제\s?\d\s?공장|준공|착공|생산\s*(능력|라인|기지|시설)[^.]{0,12}(확대|확충|신설|증대|구축|늘)|공장\s*(신설|확장|이전|완공)/],
-  ['해외·수출', /수출|해외|글로벌|현지\s*법인|미국|북미|중국|일본|유럽|동남아|중동/], ['제휴·공급', /업무\s*협약|MOU|협력|제휴|수주|공급\s*계약|납품/i], ['신제품·연구개발', /공동\s*개발|개발|신제품|출시|연구|임상|기술/]];
-const DG_SKIP = /주가|종목|애프터마켓|순매[도수]|장\s*마감|거래일|전\s*거래일|[\d,]+원으로|강세|약세|급등|급락|목표가|시가총액/;
+  ['수상·평가', /수상|혁신상|금상|은상|우수상|대상을|어워드|상을 받|우수\s*기업|선정(?!\S*기준)|최고\s*등급|플래티넘|골드\s*메달/], ['인증·특허', /(CGMP|ISO\s?\d+|할랄|비건|GMP|FDA|OTC)[^.]{0,20}(획득|취득|인증|승인|적합|통과)|인증[을를]?\s*(획득|취득)|재인증|특허[^.]{0,10}(등록|출원|취득)/i], ['최초 기록', /(업계|국내|세계|ODM)\s*최초/]];
+const DG_WAY = [['인수·투자', /인수(?!위)|합병|투자\s*(유치|계획|한다|했|를)|지분\s*(인수|취득)|유상증자|합작/], ['친환경·ESG', /ESG|지속\s*가능|온실가스|태양광|탄소|재생\s*펄프|친환경/],
+  ['생산 확대', /증설|신공장|제\s?\d\s?공장|준공|착공|생산\s*(능력|라인|기지|시설)[^.]{0,12}(확대|확충|신설|증대|구축|늘)|공장\s*(신설|확장|이전|완공)/], ['제휴·공급', /업무\s*협약|MOU|협력\s*(체결|관계|강화|키로)|제휴|수주|공급\s*계약|납품/i],
+  ['해외·수출', /수출|해외|글로벌\s*(진출|시장|확대|물량|공략|사업|확장)|현지\s*법인|미국|북미|중국|일본|유럽|동남아|중동/], ['신제품·연구개발', /공동\s*개발|개발|신제품|출시|연구|임상|신기술/]];
+const DG_SKIP = /주가|종목|애프터마켓|순매[도수]|장\s*마감|거래일|[\d,]+원으로|강세|약세|급등|급락|목표가|시가총액|증권(?!신고)|증시|투자\s*(매력|의견|심리)|수혜주/;
+// 업종 이름 속 낱말(제조업자개발생산, 글로벌 ODM 기업)은 소식이 아니다 — 견주기 전에 지운다
+const dgCore = (t) => t.replace(/(제조업?자?|생산자)\s*개발\s*생산|연구\s*[·,]?\s*개발\s*생산/g, '').replace(/글로벌\s*(\d위\s*)?(화장품\s*)?(ODM|OEM|기업|제조)/g, '');
 function newsDigest(R, A) {
   const nm = stripCorp((R.meta || {}).vendor_name || '').replace(/\s/g, ''); if (nm.length < 2) return null;
   // 이름만 늘어놓은 문장(연재 목차, '한국콜마·에코프로…'처럼 이름 뒤가 잘린 문장)은 이 업체 이야기가 아니다
-  const has = (t) => { const c = t.replace(/\s/g, ''), i = c.lastIndexOf(nm); return i >= 0 && !/[①-⑳]/.test(c) && !(/…$/.test(c) && c.length - i - nm.length < 9); };
+  const has = (t) => { const c = t.replace(/\s/g, ''), i = c.lastIndexOf(nm); return i >= 0 && !/[①-⑳]/.test(c) && !/^그결과/.test(c) && !(/…$/.test(c) && c.length - i - nm.length < 9); };
   const clean = (t) => String(t || '').replace(/^[\s/·|…\-]+/, '').replace(/^(사진(은|\s*제공\s*=?)\s*[^.]*?[.]?\s{1,})+/, '').replace(/\s*\.{2,}\s*$/, '…').replace(/\s+/g, ' ').trim();
   const E = [], n = { stock: 0, page: 0, by: 0 };
   A.forEach((x) => {
     if (/^(채용|기업보고서|웹문서)$/.test(x.c) && !x.d && !/인수|수상|증설|수출|인증|개발|투자/.test(x.t)) { n.page++; return; }
-    const S = [x.t, ...String(x.b || '').split(/(?<=[다요음임]\.)\s+|(?<=[!?])\s+|\s\/\s/)].map(clean).filter((t) => t.length > 9 && has(t));
+    // 날짜 없는 웹문서는 판매글·백과가 많아 제목만 본다
+    const S = [x.t, ...String((x.d && x.b) || '').split(/(?<=[다요음임]\.)\s+|(?<=[!?])\s+|\s\/\s/)].map(clean).filter((t) => t.length > 9 && has(t));
     if (!S.length) { n.by++; return; }
     const L = S.filter((t) => !DG_SKIP.test(t)); if (!L.length) { n.stock++; return; }
-    const hit = (g, T) => { for (const [k, re] of T) { const t = L.slice().reverse().find((v) => re.test(v)); if (t) { E.push({ g, k, t, x }); return true; } } return false; };
+    const hit = (g, T) => { for (const [k, re] of T) { const t = L.slice().reverse().find((v) => re.test(dgCore(v))); if (t) { E.push({ g, k, t, x }); return true; } } return false; };
     if (hit('주의', [DG_WARN])) return;
     const a = hit('업적', DG_WIN), b = hit('방향', DG_WAY); if (!a && !b) n.by++;
   });
@@ -496,7 +500,7 @@ function newsDigest(R, A) {
   const G = [];
   E.forEach((e) => { const s = bg(e.t), f = G.find((q) => q.g === e.g && q.k === e.k && near(q.s, s) >= 0.5); if (f) { f.L.push(e.x); if (e.t.length > f.t.length && !/…$/.test(e.t)) { f.t = e.t; f.x = e.x; } } else G.push({ ...e, s, L: [e.x] }); });
   const last = (q) => q.L.map((x) => x.d || '').sort().pop() || '';
-  const pick = (g) => { const c = {}; return G.filter((q) => q.g === g).sort((a, b) => last(b).localeCompare(last(a))).filter((q) => (c[q.k] = (c[q.k] || 0) + 1) <= 2).slice(0, 5); };
+  const pick = (g) => { const c = {}; return G.filter((q) => q.g === g).sort((a, b) => last(b).localeCompare(last(a))).filter((q) => (c[q.k] = (c[q.k] || 0) + 1) <= 2).slice(0, 6); };
   const out = { way: pick('방향'), win: pick('업적'), bad: pick('주의'), n };
   out.used = new Set([...out.way, ...out.win, ...out.bad].flatMap((q) => q.L)).size;
   return out;
