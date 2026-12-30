@@ -79,21 +79,23 @@ function dashSheet(box, kind) {
 // ═══ 업체 지도 ═══
 // 전국 → 시·도 → 시·군·구 → 업체. 업체 수는 주소로 세고, 점은 좌표가 확인된 업체만 찍는다.
 // 자료: data/growth/map-areas.json(경계) · map-firms.json(업체, 매일 — scripts/build-map.mjs)
-const DM = { F: ['전체', '급성장 20점 이상', '최근 1년 허가', 'CGMP 적합'], ID: 0, N: 1, ADDR: 2, AREA: 3, P: 4, SC: 5, GMP: 6, CUR: 7, DIF: 8, BZ: 9, X: 10, Y: 11 };
+const DM = { F: ['전체', '급성장 20점 이상', '최근 1년 허가', 'CGMP 적합', '협력생산팀 등록처'], ID: 0, N: 1, ADDR: 2, AREA: 3, P: 4, SC: 5, GMP: 6, CUR: 7, DIF: 8, BZ: 9, X: 10, Y: 11 };
 const dmSt = { f: 0, mode: 1, sido: null, sgg: null, sel: null, spot: null, view: null, free: null, q: '', box: null, drag: null, pts: new Map(), load: null, A: [], B: [], R: [], meta: null, raf: 0 };
 // 보기 0 업체 수 · 1 최근 3개월 인원 증감 · 2 최근 1년 신규 허가. 1·2는 전국에서도 시·군·구로 칠한다
-const DM_V = ['업체 수', '3개월 인원 증감', '신규 허가'];
-dmSt.vw = 0; try { dmSt.vw = Number(localStorage.getItem('vs_dmap_view')) === 1 ? 1 : Number(localStorage.getItem('vs_dmap_view')) === 2 ? 2 : 0; } catch { /* 업체 수부터 */ }
+const DM_V = ['업체 수', '3개월 인원 증감', '신규 허가', '협력생산팀 등록처'];
+dmSt.vw = 0; try { const v = Number(localStorage.getItem('vs_dmap_view')); dmSt.vw = DM_V[v] ? v : 0; } catch { /* 업체 수부터 */ }
 const dmVal = (x) => (dmSt.vw === 1 ? x.dv : x.v[2]), dmSg = (n) => `${n > 0 ? '+' : ''}${dmN(n)}`, dmTx = (n) => (dmSt.vw === 1 ? `${dmSg(n)}명` : `${dmN(n)}곳`);
 const dmNm = (x) => (x.n === '세종시' ? '세종시' : `${x.s} ${x.n}`);
 const dmDay = (p) => (p && p.length === 8 ? `${p.slice(0, 4)}-${p.slice(4, 6)}-${p.slice(6)}` : '');
 try { if (localStorage.getItem('vs_dmap_mode') === '0') dmSt.mode = 0; } catch { /* 기본은 숫자 묶음 */ }
 const dmN = (n) => Number(n).toLocaleString('ko-KR');
 const dmD8 = (() => { const d = new Date(Date.now() - 365 * 864e5); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; })();
-const dmPass = (r, f = dmSt.f) => (f === 0 ? true : f === 1 ? r[DM.SC] >= 20 : f === 2 ? r[DM.P] >= dmD8 : !!r[DM.GMP]);
+const dmPass = (r, f = dmSt.f) => (f === 0 ? true : f === 1 ? r[DM.SC] >= 20 : f === 2 ? r[DM.P] >= dmD8 : f === 3 ? !!r[DM.GMP] : dmReg.has(r[DM.ID]));
+// 지금 세는 조건 — 「협력생산팀 등록처」 보기에서는 등록한 업체만
+const dmF = () => (dmSt.vw === 3 ? 4 : dmSt.f);
 const dmAreas = () => (dmSt.sido ? dmSt.B.filter((x) => x.s === dmSt.sido) : dmSt.A);
 const dmArea = () => dmSt.B.find((x) => x.s === dmSt.sido && x.n === dmSt.sgg);
-const dmFirms = () => { const L = dmArea().rows, v = dmSt.vw; return v === 1 ? L.filter((r) => r[DM.DIF]).sort((a, b) => b[DM.DIF] - a[DM.DIF]) : v === 2 ? L.filter((r) => dmPass(r, 2)).sort((a, b) => b[DM.P].localeCompare(a[DM.P])) : L.filter((r) => dmPass(r)); };
+const dmFirms = () => { const L = dmArea().rows, v = dmSt.vw; return v === 3 ? L.filter((r) => dmPass(r, 4)) : v === 1 ? L.filter((r) => r[DM.DIF]).sort((a, b) => b[DM.DIF] - a[DM.DIF]) : v === 2 ? L.filter((r) => dmPass(r, 2)).sort((a, b) => b[DM.P].localeCompare(a[DM.P])) : L.filter((r) => dmPass(r)); };
 const dmQ = (s) => document.querySelector(`#dmap ${s}`);
 
 function dmLoad(bust) {
@@ -203,13 +205,13 @@ function dmMapV(V, u) {
 }
 
 function dmMap() {
-  const V = dmQ('.dm-v'), { f, mode, sido, sgg, sel, box } = dmSt, u = box[2] / V.clientWidth, rs = dmAreas(), mx = Math.max(1, ...rs.map((x) => x.v[f]));
+  const V = dmQ('.dm-v'), { mode, sido, sgg, sel, box } = dmSt, f = dmF(), u = box[2] / V.clientWidth, rs = dmAreas(), mx = Math.max(1, ...rs.map((x) => x.v[f]));
   // 색 단계는 업체 수 순서로 다섯 — 경기처럼 아주 많은 곳이 있어도 나머지의 차이가 보인다
   const uniq = [...new Set(rs.map((x) => x.v[f]).filter(Boolean))].sort((a, b) => a - b), k5 = Math.min(5, uniq.length);
   const cut = Array.from({ length: k5 }, (_, i) => uniq[Math.floor(i * uniq.length / k5)]), cls = (v) => (v ? cut.filter((c) => v >= c).length + 5 - k5 : 0);
   const txt = (x, y, s, size, c, w = 600) => `<text class="dm-t" x="${x}" y="${y}" font-size="${size * u}" ${c ? `fill="${c}"` : `fill="var(--text)" stroke="var(--panel)" stroke-width="${3 * u}"`} style="font-weight:${w}">${esc(s)}</text>`;
   V.setAttribute('viewBox', box.join(' '));
-  const vw = dmSt.vw; if (vw && !sgg) { dmMapV(V, u); return; }
+  const vw = dmSt.vw; if ((vw === 1 || vw === 2) && !sgg) { dmMapV(V, u); return; }
   let h = sido ? dmSt.A.filter((x) => x.n !== sido).map((x) => `<path class="dm-a dm-bg" data-dm-s="${esc(x.n)}" d="${x.d}"/>`).join('') : '';
   let legend = '';
   if (sgg) {
@@ -238,7 +240,7 @@ function dmMap() {
         h += `<line class="dm-ln" x1="${cx + (ex - cx) / D * r}" y1="${cy + (ey - cy) / D * r}" x2="${ex}" y2="${ey}"/>` + L.map(([s, z, b], i) => txt(X, Y - (L.length - 1 - i) * 15 * u, s, z, '', b)).join(''); return;
       }
     };
-    const on = rs.filter((x) => x.v[f] || !sido).sort((a, b) => b.v[f] - a.v[f]);   // 전국에서는 0곳인 시·도도 이름을 남긴다
+    const on = rs.filter((x) => x.v[f] || (!sido && vw !== 3)).sort((a, b) => b.v[f] - a.v[f]);   // 전국에서는 0곳인 시·도도 이름을 남긴다
     if (mode) {
       const C = on.map((x) => ({ x: x.x, y: x.y, r: (11 + 15 * Math.sqrt(x.v[f] / mx)) * u, o: x }));
       dmPush(C, u);
@@ -251,7 +253,7 @@ function dmMap() {
         }
         if (!done) far(c.x, c.y, c.r, w, [[c.o.n, 13]], C.filter((o) => o !== c));
       });
-      legend = '원이 클수록 업체가 많은 곳';
+      legend = vw === 3 ? (on.length ? '원이 클수록 등록처가 많은 곳' : '') : '원이 클수록 업체가 많은 곳';
     } else {
       on.forEach((x) => {
         const t = dmN(x.v[f]), w = Math.max(x.n.length * 6.8, t.length * 4.4) * u; let done = false;
@@ -269,22 +271,24 @@ function dmMap() {
   V.innerHTML = h; dmQ('.dm-lg').innerHTML = legend; dmZoomUi();
 }
 
+const dmRow = (r, where) => {
+  const on = svKeys.has(svKey(r[DM.N])), rg = dmReg.has(r[DM.ID]), v3 = dmSt.vw === 3, id = esc(r[DM.ID]);
+  return `<li class="dm-f${dmSt.sel === r ? ' sel' : ''}" data-dm-p="${id}"><div><button type="button" class="dm-nm">${esc(r[DM.N])}</button>${r[DM.SC] >= 20 ? `<span class="dm-tag">급성장 ${r[DM.SC]}점</span>` : ''}${dmSt.live.includes(r) ? '<span class="dm-tag ok">방금 확인한 신규</span>' : dmPass(r, 2) ? '<span class="dm-tag">신규 허가</span>' : ''}${r[DM.GMP] ? '<span class="dm-tag ok">CGMP</span>' : ''}${v3 ? '' : `<button type="button" class="dm-rg" data-dm-reg="${id}" aria-pressed="${rg}">${rg ? '등록처 해제' : '등록처로 추가'}</button>`}</div>`
+    + `<p>${where ? `${esc(dmSt.B[r[DM.AREA]].s)} ` : ''}${esc(r[DM.ADDR])}<br>${dmSt.vw === 2 ? `허가 ${dmDay(r[DM.P])} · ` : ''}${r[DM.CUR] == null ? '국민연금 자료 없음' : `국민연금 ${dmN(r[DM.CUR])}명${r[DM.DIF] ? ` (3개월 ${r[DM.DIF] > 0 ? '+' : ''}${r[DM.DIF]})` : ''}`}</p>`
+    + `<div class="dm-act"><button type="button" class="nb-btn sm" data-dm-go="${id}">사전검증</button>${v3 ? `<button type="button" class="nb-btn sm" data-dm-reg="${id}">등록 해제</button>` : `<button type="button" class="nb-btn sm mk-sv${on ? ' on' : ''}" data-dm-save="${id}">${ic('star')}${on ? '저장됨' : '저장'}</button>`}</div></li>`;
+};
 function dmList() {
-  const L = dmQ('.dm-l'), { f, sido, sgg, sel, spot, vw } = dmSt, q = dmSt.q.trim().toLowerCase();
-  dmQ('.dm-q').hidden = !sgg;
+  const L = dmQ('.dm-l'), { sido, sgg, sel, spot, vw } = dmSt, f = dmF(), q = dmSt.q.trim().toLowerCase(), all3 = vw === 3 && !sgg && dmSt.by === 1;
+  dmQ('.dm-q').hidden = !(sgg || (all3 && dmReg.size)); dmRegUi();
+  if (all3) { dmRegList(L, q); return; }
   if (sgg) {
     const all = dmFirms(), rows = (spot || all).filter((r) => !q || r[DM.N].toLowerCase().includes(q)), loc = all.filter((r) => r[DM.X] != null).length;
-    dmQ('.dm-lt').textContent = spot ? `고른 묶음 ${dmN(rows.length)}곳` : `${sgg} ${['업체', '인원이 바뀐 업체', '신규 허가 업체'][vw]} ${dmN(rows.length)}곳`;
-    dmQ('.dm-ls').textContent = spot ? `${sgg} 전체를 보려면 위의 「${sgg}」를 누르세요` : loc < all.length ? `지도에는 위치가 확인된 ${dmN(loc)}곳만 표시됩니다` : ['급성장 점수가 높은 순, 다음은 인원순', '많이 늘어난 순', '최근에 허가받은 순'][vw];
-    L.innerHTML = rows.map((r) => {
-      const on = svKeys.has(svKey(r[DM.N]));
-      return `<li class="dm-f${sel === r ? ' sel' : ''}" data-dm-p="${esc(r[0])}"><div><button type="button" class="dm-nm">${esc(r[DM.N])}</button>${r[DM.SC] >= 20 ? `<span class="dm-tag">급성장 ${r[DM.SC]}점</span>` : ''}${dmSt.live.includes(r) ? '<span class="dm-tag ok">방금 확인한 신규</span>' : dmPass(r, 2) ? '<span class="dm-tag">신규 허가</span>' : ''}${r[DM.GMP] ? '<span class="dm-tag ok">CGMP</span>' : ''}</div>`
-        + `<p>${esc(r[DM.ADDR])}<br>${vw === 2 ? `허가 ${dmDay(r[DM.P])} · ` : ''}${r[DM.CUR] == null ? '국민연금 자료 없음' : `국민연금 ${dmN(r[DM.CUR])}명${r[DM.DIF] ? ` (3개월 ${r[DM.DIF] > 0 ? '+' : ''}${r[DM.DIF]})` : ''}`}</p>`
-        + `<div class="dm-act"><button type="button" class="nb-btn sm" data-dm-go="${esc(r[0])}">사전검증</button><button type="button" class="nb-btn sm mk-sv${on ? ' on' : ''}" data-dm-save="${esc(r[0])}">${ic('star')}${on ? '저장됨' : '저장'}</button></div></li>`;
-    }).join('') || `<li class="dm-no">${vw === 1 ? '최근 3개월 새 인원이 바뀐 업체가 없습니다.' : vw === 2 ? '최근 1년 새 허가받은 업체가 없습니다.' : '조건에 맞는 업체가 없습니다. 위에서 다른 조건을 골라 보세요.'}</li>`;
+    dmQ('.dm-lt').textContent = spot ? `고른 묶음 ${dmN(rows.length)}곳` : `${sgg} ${['업체', '인원이 바뀐 업체', '신규 허가 업체', '등록처'][vw]} ${dmN(rows.length)}곳`;
+    dmQ('.dm-ls').textContent = spot ? `${sgg} 전체를 보려면 위의 「${sgg}」를 누르세요` : loc < all.length ? `지도에는 위치가 확인된 ${dmN(loc)}곳만 표시됩니다` : ['급성장 점수가 높은 순, 다음은 인원순', '많이 늘어난 순', '최근에 허가받은 순', '급성장 점수가 높은 순, 다음은 인원순'][vw];
+    L.innerHTML = rows.map((r) => dmRow(r)).join('') || `<li class="dm-no">${vw === 3 ? (q ? '이름이 맞는 등록처가 없습니다.' : '이 지역에는 등록처가 없습니다. 「업체 추가」로 등록하세요.') : vw === 1 ? '최근 3개월 새 인원이 바뀐 업체가 없습니다.' : vw === 2 ? '최근 1년 새 허가받은 업체가 없습니다.' : '조건에 맞는 업체가 없습니다. 위에서 다른 조건을 골라 보세요.'}</li>`;
     return;
   }
-  if (vw) {
+  if (vw === 1 || vw === 2) {
     const L0 = dmSt.B.filter((x) => (!sido || x.s === sido) && dmVal(x)).sort((a, b) => dmVal(b) - dmVal(a)), m = Math.max(1, ...L0.map((x) => Math.abs(dmVal(x)))), t = L0.reduce((a, x) => a + dmVal(x), 0);
     const row = (x) => { const v = dmVal(x), b = x.cu - x.dv; return `<li><button type="button" class="dm-r" ${sido ? `data-dm-a="${esc(x.n)}"` : `data-dm-g="${esc(`${x.s}|${x.n}`)}"`}><b>${esc(sido ? x.n : dmNm(x))}</b><i${v < 0 ? ' class="dn"' : ''} style="width:${Math.abs(v) / m * 100}%"></i><em>${vw === 1 ? dmSg(v) : dmN(v)}</em><small>${vw === 1 ? (b > 0 ? `${(v / b * 100).toFixed(Math.abs(v / b) < 0.1 ? 1 : 0)}%` : '') : `${Math.round(v / x.v[0] * 100)}%`}</small></button></li>`; };
     const up = L0.filter((x) => dmVal(x) > 0), dn = L0.filter((x) => dmVal(x) < 0).reverse(), hd = (s) => `<li class="dm-hd">${s}</li>`;
@@ -294,31 +298,34 @@ function dmList() {
     return;
   }
   const rs = [...dmAreas()].sort((a, b) => b.v[f] - a.v[f]), t = rs.reduce((a, x) => a + x.v[f], 0), m = Math.max(1, rs[0].v[f]);
-  dmQ('.dm-lt').textContent = `${sido ? `${sido} 시·군·구별` : '시·도별'} ${dmN(t)}곳`;
+  dmQ('.dm-lt').textContent = `${sido ? `${sido} 시·군·구별` : '시·도별'} ${vw === 3 ? '등록처 ' : ''}${dmN(t)}곳`;
   dmQ('.dm-ls').textContent = sido ? '누르면 업체 목록이 열립니다' : '누르면 시·군·구로 들어갑니다';
-  L.innerHTML = rs.map((x) => `<li><button type="button" class="dm-r" data-dm-a="${esc(x.n)}"><b>${esc(x.n)}</b><i style="width:${x.v[f] / m * 100}%"></i><em>${dmN(x.v[f])}</em><small>${t ? (x.v[f] / t * 100).toFixed(x.v[f] / t < 0.1 ? 1 : 0) : 0}%</small></button></li>`).join('');
+  if (vw === 3 && !t) { dmQ('.dm-ls').textContent = ''; L.innerHTML = `<li class="dm-no">${dmReg.size ? '이 지역에는 등록처가 없습니다.' : '아직 등록한 업체가 없습니다. 위의 「업체 추가」를 눌러 업체명을 찾거나, 엑셀에서 업체명 열을 복사해 붙여 넣으세요.'}</li>`; return; }
+  L.innerHTML = rs.filter((x) => vw !== 3 || x.v[f]).map((x) => `<li><button type="button" class="dm-r" data-dm-a="${esc(x.n)}"><b>${esc(x.n)}</b><i style="width:${x.v[f] / m * 100}%"></i><em>${dmN(x.v[f])}</em><small>${t ? (x.v[f] / t * 100).toFixed(x.v[f] / t < 0.1 ? 1 : 0) : 0}%</small></button></li>`).join('');
 }
 
 function dmHead() {
-  const { A, B, f, sido, sgg, meta } = dmSt, c = (n) => A.find((x) => x.n === n).v[f], t = A.reduce((a, x) => a + x.v[f], 0);
+  const { A, B, sido, sgg, meta } = dmSt, f = dmF(), c = (n) => A.find((x) => x.n === n).v[f], t = A.reduce((a, x) => a + x.v[f], 0);
   dmQ('.dm-h').innerHTML = `${f ? `${DM.F[f]} 업체` : '화장품 제조업체'} ${dmN(t)}곳 중 <span class="dm-nw">${t ? Math.round((c('서울') + c('인천') + c('경기')) / t * 100) : 0}%가</span> 수도권에 있습니다`;
   dmQ('.dm-s').textContent = `명단 ${meta.at} 기준${dmSt.liveAt ? `에 ${mkHm(dmSt.liveAt)} 대조로 찾은 신규 ${dmSt.live.length}곳을 더했습니다` : ''}. 시·군·구로는 ${[...B].sort((a, b) => b.v[f] - a.v[f]).slice(0, 3).map((x) => `${x.s} ${x.n} ${dmN(x.v[f])}곳`).join(', ')} 순입니다`;
   const vw = dmSt.vw, bar = (q, o) => { dmQ(q).hidden = !o; };
-  dmQ('.dm-vw').innerHTML = DM_V.map((n, i) => `<button type="button" data-dm-w="${i}" aria-pressed="${vw === i}">${n}</button>`).join(''); bar('.dm-flt', !vw); bar('.dm-md', !vw);
-  if (vw) {
+  dmQ('.dm-vw').innerHTML = DM_V.map((n, i) => `<button type="button" data-dm-w="${i}" aria-pressed="${vw === i}">${n}</button>`).join(''); bar('.dm-flt', !vw); bar('.dm-md', !vw || vw === 3);
+  if (vw === 3) dmRegHead();
+  dmStats();
+  if (vw === 1 || vw === 2) {
     const T = [...B].sort((a, b) => dmVal(b) - dmVal(a)), lo = T[T.length - 1], sum = (k) => B.reduce((a, x) => a + k(x), 0), nw = sum((x) => x.v[2]), ga = (x) => { const c = x.n.charCodeAt(x.n.length - 1) - 0xac00; return `${dmNm(x)}${c >= 0 && c < 11172 && c % 28 ? '이' : '가'}`; };
     dmQ('.dm-h').textContent = vw === 1 ? `최근 3개월 동안 인원은 ${dmNm(T[0])}에서 가장 많이 늘었습니다` : `최근 1년 새 허가는 ${ga(T[0])} ${dmN(T[0].v[2])}곳으로 가장 많습니다`;
     dmQ('.dm-s').textContent = vw === 1 ? `${dmNm(T[0])} ${dmTx(T[0].dv)}, ${dmNm(T[1])} ${dmTx(T[1].dv)}${lo.dv < 0 ? `이 늘고 ${dmNm(lo)}은 ${dmTx(lo.dv)}입니다`.replace(/(.)은 /, (m0, c) => ((c.charCodeAt(0) - 0xac00) % 28 ? m0 : `${c}는 `)) : '입니다'}. 전국 합계는 ${dmTx(sum((x) => x.dv))}이며, 늘어난 업체 ${dmN(sum((x) => x.up))}곳, 줄어든 업체 ${dmN(sum((x) => x.dn))}곳입니다`
       : `전국 ${dmN(nw)}곳으로 전체 업체의 ${Math.round(nw / sum((x) => x.v[0]) * 100)}%입니다. 다음은 ${T.slice(1, 4).map((x) => `${dmNm(x)} ${dmN(x.v[2])}곳`).join(', ')} 순입니다`;
   }
-  dmQ('.dm-flt').innerHTML = DM.F.map((n, i) => `<button type="button" data-dm-f="${i}" aria-pressed="${f === i}">${n} ${dmN(A.reduce((a, x) => a + x.v[i], 0))}</button>`).join('');
+  dmQ('.dm-flt').innerHTML = DM.F.slice(0, 4).map((n, i) => `<button type="button" data-dm-f="${i}" aria-pressed="${f === i}">${n} ${dmN(A.reduce((a, x) => a + x.v[i], 0))}</button>`).join('');
   document.querySelectorAll('#dmap [data-dm-m]').forEach((b) => b.setAttribute('aria-pressed', String(dmSt.mode === Number(b.dataset.dmM))));
   const deep = dmSt.view || dmSt.spot;
   // 뒤로 단추는 늘 같은 자리에 — 한 단계 위의 이름을 적는다. 하위 구역이 하나뿐인 세종은 바로 전국으로
   const one = sido && dmAreas().length === 1, back = !sido ? '' : deep && sgg ? [2, `${sgg} 전체로`] : sgg && !one ? [1, `${sido} 전체로`] : [0, '전국으로'];
   dmQ('.dm-cr').innerHTML = !sido ? '<b>전국</b><span class="dm-hint">지역을 누르거나 확대하면 안쪽이 열립니다</span>'
     : `<button type="button" class="dm-bk" data-dm-up="${back[0]}">${ic('chev-l')}${esc(back[1])}</button><span class="dm-path"><button type="button" data-dm-up="0">전국</button><i>›</i>${sgg && !one ? `<button type="button" data-dm-up="1">${esc(sido)}</button><i>›</i>` : ''}${deep && sgg ? `<button type="button" data-dm-up="2">${esc(sgg)}</button><i>›</i><b>확대한 곳</b>` : `<b>${esc(sgg || sido)}</b>`}</span>`;
-  dmQ('.dm-src').textContent = `${!vw && f === 3 && meta.gmpN && meta.gmpCo ? `CGMP: 식약처 명단 ${meta.gmpN}건은 한 회사가 제조소마다 따로 올라 있어 회사로는 ${meta.gmpCo}곳입니다. 지도는 그 회사의 제조업 허가를 세므로 숫자가 다릅니다. ` : ''}출처: 식약처 화장품 제조업 허가 명단(${meta.at}) · 국민연금 ${grYm(meta.npsYm)} · 급성장 점수 ${meta.scoreAt}. 업체 수는 허가 주소로 셉니다. 점은 번지까지 위치가 확인된 ${dmN(meta.located)}곳만 찍으며 나머지는 매일 모아 채웁니다. 허가 주소는 실제 생산 공장과 다를 수 있습니다. 경계는 통계청 2018년 자료라 인천의 서해구·검단구, 제물포구·영종구는 합쳐서 셉니다.${vw === 1 ? ` 인원 증감은 국민연금 가입 인원이 확인된 ${dmN(dmSt.R.filter((r) => r[DM.CUR] != null).length)}곳만 더한 값이며, 화장품 외 사업 인원이 섞인 회사도 있습니다.` : ''}`;
+  dmQ('.dm-src').textContent = `${!vw && f === 3 && meta.gmpN && meta.gmpCo ? `CGMP: 식약처 명단 ${meta.gmpN}건은 한 회사가 제조소마다 따로 올라 있어 회사로는 ${meta.gmpCo}곳입니다. 지도는 그 회사의 제조업 허가를 세므로 숫자가 다릅니다. ` : ''}출처: 식약처 화장품 제조업 허가 명단(${meta.at}) · 국민연금 ${grYm(meta.npsYm)} · 급성장 점수 ${meta.scoreAt}. 업체 수는 허가 주소로 셉니다. 점은 번지까지 위치가 확인된 ${dmN(meta.located)}곳만 찍으며 나머지는 매일 모아 채웁니다. 허가 주소는 실제 생산 공장과 다를 수 있습니다. 경계는 통계청 2018년 자료라 인천의 서해구·검단구, 제물포구·영종구는 합쳐서 셉니다.${vw === 3 ? ' 등록처 명단은 이 브라우저에만 저장되며 서버로 보내지 않습니다.' : ''}${vw === 1 ? ` 인원 증감은 국민연금 가입 인원이 확인된 ${dmN(dmSt.R.filter((r) => r[DM.CUR] != null).length)}곳만 더한 값이며, 화장품 외 사업 인원이 섞인 회사도 있습니다.` : ''}`;
 }
 const dmAll = () => { dmHead(); dmMap(); dmList(); };
 function dmGo() {
@@ -348,6 +355,10 @@ function dmUp(k) {
 }
 function dmPick(id, fromMap) {
   dmSt.sel = dmSt.R.find((r) => r[0] === id); if (fromMap) dmSt.spot = null;
+  if (!dmSt.sgg && dmSt.sel) {   // 전국 등록처 목록에서 고르면 그 업체가 있는 시·군·구로 간다
+    const k = dmSt.B[dmSt.sel[DM.AREA]]; Object.assign(dmSt, { sido: k.s, sgg: k.n, spot: null, view: null, free: null, q: '' }); dmQ('.dm-q').value = ''; dmGo();
+    const L = dmQ('.dm-l'), e = L.querySelector('.sel'); if (e) L.scrollTop = e.offsetTop - L.offsetTop - 60; return;
+  }
   dmHead(); dmMap(); dmList();
   if (fromMap) { const L = dmQ('.dm-l'), e = L.querySelector('.sel'); if (e) L.scrollTop = e.offsetTop - L.offsetTop - 60; }
 }
@@ -358,6 +369,138 @@ function dmOpenCluster(c) {
   if (Math.max(b[2] - b[0], b[3] - b[1]) < 0.05 || dmSt.box[2] < 2) { dmSt.spot = c.rows; dmHead(); dmMap(); dmList(); dmQ('.dm-l').scrollTop = 0; return; }
   const p = Math.max(0.15, (b[2] - b[0]) * 0.25, (b[3] - b[1]) * 0.25);
   dmSt.free = null; dmSt.view = [b[0] - p, b[1] - p, b[2] + p, b[3] + p]; dmSt.spot = c.rows; dmGo();
+}
+
+// ── 협력생산팀 등록처 ──
+// 거래처 명단은 공개 저장소나 서버에 두지 않고 이 브라우저(localStorage)에만 저장한다. 팀원에게는 파일로 전한다.
+// 열쇠는 제조업 허가번호 — 같은 회사라도 제조소마다 따로 등록한다.
+const DMR = 'vs_dmap_reg';
+const dmReg = new Map();
+function dmRegRead() {
+  let L = []; try { L = JSON.parse(localStorage.getItem(DMR) || '[]'); } catch { /* 빈 명단 */ }
+  dmReg.clear(); (Array.isArray(L) ? L : []).forEach((x) => { if (x && x.id) dmReg.set(String(x.id), x); });
+}
+dmRegRead(); dmSt.by = 0; dmSt.add = false;
+function dmRegWrite() {
+  try { localStorage.setItem(DMR, JSON.stringify([...dmReg.values()])); return true; } catch { svToast('이 브라우저에 저장할 수 없어 창을 닫으면 사라집니다'); return false; }
+}
+function dmRegCount() {
+  dmSt.B.forEach((x) => { x.v[4] = x.rows.filter((r) => dmPass(r, 4)).length; });
+  dmSt.A.forEach((a) => { a.v[4] = dmSt.B.reduce((t, x) => t + (x.s === a.n ? x.v[4] : 0), 0); });
+}
+function dmRegDraw() {
+  dmRegCount(); const L = dmQ('.dm-l'), y = L.scrollTop;
+  if (dmSt.vw === 3 && dmSt.spot) { dmSt.spot = dmSt.spot.filter((r) => dmPass(r, 4)); if (!dmSt.spot.length) dmSt.spot = null; }
+  if (dmSt.vw === 3 && dmSt.sel && !dmPass(dmSt.sel, 4)) dmSt.sel = null;
+  dmAll(); L.scrollTop = y; if (dmSt.add) dmRegFind();
+}
+const dmRegRec = (r) => ({ id: r[DM.ID], n: r[DM.N], a: `${dmSt.B[r[DM.AREA]].s} ${r[DM.ADDR]}`, bz: r[DM.BZ] || '', at: new Date().toISOString().slice(0, 10) });
+function dmRegAdd(rows) {
+  dmRegRead(); const nw = rows.filter((r) => !dmReg.has(r[DM.ID])); nw.forEach((r) => dmReg.set(r[DM.ID], dmRegRec(r))); const ok = dmRegWrite(); dmRegDraw();
+  if (ok) svToast(nw.length === 1 ? `「${nw[0][DM.N]}」을(를) 등록처에 추가했습니다` : nw.length ? `${nw.length}곳을 등록처에 추가했습니다` : '이미 모두 등록되어 있습니다');
+}
+function dmRegDel(id) {
+  dmRegRead(); const x = dmReg.get(id); if (!x) { dmRegDraw(); return; }
+  dmReg.delete(id); const ok = dmRegWrite(); dmRegDraw();
+  if (ok) svToast(`「${x.n}」을(를) 등록처에서 뺐습니다`, () => { dmRegRead(); dmReg.set(id, x); dmRegWrite(); dmRegDraw(); });
+}
+const dmRegRows = () => dmSt.R.filter((r) => dmPass(r, 4));
+// 등록했지만 지금 허가 명단에 없는 곳 — 폐업이나 허가번호 변경일 수 있다
+const dmRegGone = () => { const ids = new Set(dmSt.R.map((r) => r[DM.ID])); return [...dmReg.values()].filter((x) => !ids.has(x.id)); };
+
+// 한 줄(업체명, 또는 엑셀·CSV의 한 행)이 어느 업체인지 — 허가번호 → 사업자번호 → 업체명 순으로 본다
+function dmRegMatch(line) {
+  const cells = (line.includes('\t') ? line.split('\t') : [...line.matchAll(/"((?:[^"]|"")*)"|([^,]+)/g)].map((m) => (m[1] != null ? m[1].replace(/""/g, '"') : m[2]))).map((x) => x.trim()).filter(Boolean);
+  if (!cells.length) return null;
+  const { ix } = dmSt, dig = cells.map((x) => (/^[\d\s-]+$/.test(x) ? x.replace(/\D/g, '') : ''));
+  for (const d of dig) if (ix.id.has(d)) return { line, hit: [ix.id.get(d)] };
+  for (const d of dig) if (d.length === 10 && ix.bz.has(d)) return { line, hit: ix.bz.get(d) };
+  for (const c of [...cells, line.trim()]) { const k = svKey(c); if (k && ix.nm.has(k)) return { line: c, hit: ix.nm.get(k) }; }
+  const name = cells.find((x, i) => !dig[i] && x.length > 1) || cells[0], k = svKey(name);
+  return { line: name, hit: [], near: k.length > 1 ? dmSt.R.filter((r) => { const t = svKey(r[DM.N]); return t.includes(k) || (t.length > 2 && k.includes(t)); }).slice(0, 5) : [] };
+}
+function dmRegIndex() {
+  if (dmSt.ix && dmSt.ix.R === dmSt.R) return;
+  const id = new Map(), bz = new Map(), nm = new Map(), put = (m, k, r) => { if (k) { if (m.has(k)) m.get(k).push(r); else m.set(k, [r]); } };
+  dmSt.R.forEach((r) => { id.set(r[DM.ID], r); put(bz, r[DM.BZ], r); put(nm, svKey(r[DM.N]), r); });
+  dmSt.ix = { R: dmSt.R, id, bz, nm };
+}
+const dmRegCand = (r) => { const on = dmReg.has(r[DM.ID]); return `<li><span><b>${esc(r[DM.N])}</b><small>${esc(dmSt.B[r[DM.AREA]].s)} ${esc(r[DM.ADDR])}</small></span><button type="button" class="nb-btn sm" data-dm-in="${esc(r[DM.ID])}"${on ? ' disabled' : ''}>${on ? '등록됨' : '등록'}</button></li>`; };
+// 붙여 넣은 글에서 업체를 찾아 보여준다. 이름이 정확히 한 곳과 맞을 때만 「모두 등록」에 넣는다
+function dmRegFind() {
+  const box = dmQ('.dm-fd'), T = dmQ('.dm-ta'); if (!box || !T) return; dmRegIndex();
+  const lines = [...new Set(T.value.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !/^\ufeff?"?(업체명|회사명|상호|제조업체|허가번호)"?\s*([,\t]|$)/.test(x)))].slice(0, 1000);
+  if (!lines.length) { box.innerHTML = ''; return; }
+  if (lines.length === 1) {
+    const m = dmRegMatch(lines[0]), k = svKey(lines[0]), L = m && m.hit.length ? [...m.hit, ...dmSt.R.filter((r) => !m.hit.includes(r) && k.length > 1 && svKey(r[DM.N]).includes(k))] : k ? dmSt.R.filter((r) => svKey(r[DM.N]).includes(k)) : [];
+    box.innerHTML = L.length ? `<p>${L.length > 30 ? `${dmN(L.length)}곳 중 30곳만 보입니다. 이름을 더 입력하세요` : `${dmN(L.length)}곳`}</p><ul>${L.slice(0, 30).map(dmRegCand).join('')}</ul>` : '<p>제조업 허가 명단에서 찾지 못했습니다. 법인명으로 다시 찾아보세요.</p>'; return;
+  }
+  const M = lines.map(dmRegMatch).filter(Boolean), one = [...new Set(M.filter((m) => m.hit.length === 1).map((m) => m.hit[0]))], nw = one.filter((r) => !dmReg.has(r[DM.ID])), many = M.filter((m) => m.hit.length > 1), near = M.filter((m) => !m.hit.length && m.near.length), none = M.filter((m) => !m.hit.length && !m.near.length);
+  dmSt.found = nw;
+  const grp = (t, G, f) => (G.length ? `<h3>${t} ${dmN(G.length)}건</h3>${G.map((m) => `<p>${esc(m.line)}</p><ul>${f(m).map(dmRegCand).join('')}</ul>`).join('')}` : '');
+  box.innerHTML = `<div class="dm-fa"><span>${dmN(lines.length)}줄 중 <b>${dmN(one.length)}곳</b>을 정확히 찾았습니다${one.length > nw.length ? ` (이미 등록 ${dmN(one.length - nw.length)}곳)` : ''}</span><button type="button" class="nb-btn sm dark" data-dm-all${nw.length ? '' : ' disabled'}>${dmN(nw.length)}곳 모두 등록</button></div>`
+    + grp('제조소가 여러 곳이라 골라야 하는 업체', many, (m) => m.hit) + grp('이름이 비슷한 업체', near, (m) => m.near)
+    + (none.length ? `<h3>찾지 못한 업체 ${dmN(none.length)}건</h3><p>${none.map((m) => esc(m.line)).join(', ')}</p><p>제조업 허가가 없거나 이름이 다르게 등록된 곳일 수 있습니다.</p>` : '');
+}
+// 목록 위 단추 줄과 추가 칸
+function dmRegUi() {
+  const T = dmQ('.dm-rt'), A = dmQ('.dm-ad'), on = dmSt.vw === 3; T.hidden = !on; A.hidden = !(on && dmSt.add); if (!on) return;
+  T.innerHTML = `${dmSt.sgg ? '' : `<div class="dm-seg" role="group" aria-label="목록 보기"><button type="button" data-dm-by="0" aria-pressed="${dmSt.by !== 1}">지역별</button><button type="button" data-dm-by="1" aria-pressed="${dmSt.by === 1}">업체별</button></div>`}<button type="button" class="nb-btn sm${dmSt.add ? '' : ' dark'}" data-dm-add aria-expanded="${dmSt.add}">${dmSt.add ? '추가 닫기' : '업체 추가'}</button><button type="button" class="nb-btn sm" data-dm-out${dmReg.size ? '' : ' disabled'}>엑셀로 내보내기</button><button type="button" class="nb-btn sm" data-dm-imp>가져오기</button>`;
+  if (dmSt.add && !A.firstChild) A.innerHTML = '<label for="dmTa">업체명을 입력하거나, 엑셀에서 여러 줄을 복사해 붙여 넣으세요</label><textarea id="dmTa" class="dm-ta" rows="3" spellcheck="false" placeholder="예: 한국콜마"></textarea><div class="dm-fd" aria-live="polite"></div>';
+}
+function dmRegList(L, q) {
+  const s = dmSt.sido, all = dmRegRows().filter((r) => !s || dmSt.B[r[DM.AREA]].s === s).sort((a, b) => a[DM.N].localeCompare(b[DM.N], 'ko')), rows = all.filter((r) => !q || r[DM.N].toLowerCase().includes(q)), gone = s || q ? [] : dmRegGone();
+  dmQ('.dm-lt').textContent = `${s || '전국'} 등록처 ${dmN(rows.length)}곳`; dmQ('.dm-ls').textContent = all.length ? '이름순입니다. 업체를 누르면 지도에서 위치를 보여줍니다' : '';
+  L.innerHTML = (gone.length ? `<li class="dm-hd">지금 허가 명단에 없는 곳 ${gone.length}</li>${gone.map((x) => `<li class="dm-f dm-gone"><div><b>${esc(x.n)}</b></div><p>${esc(x.a || '')}<br>폐업했거나 허가번호가 바뀌었을 수 있습니다</p><div class="dm-act"><button type="button" class="nb-btn sm" data-dm-reg="${esc(x.id)}">등록 해제</button></div></li>`).join('')}<li class="dm-hd">허가 명단에 있는 곳 ${rows.length}</li>` : '')
+    + (rows.map((r) => dmRow(r, true)).join('') || `<li class="dm-no">${q ? '이름이 맞는 등록처가 없습니다.' : '등록한 업체가 없습니다. 위의 「업체 추가」로 등록하세요.'}</li>`);
+}
+const dmMid = (a) => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length ? (b.length % 2 ? b[m] : Math.round((b[m - 1] + b[m]) / 2)) : 0; };
+function dmRegHead() {
+  const s = dmSt.sido, L = dmRegRows().filter((r) => !s || dmSt.B[r[DM.AREA]].s === s), n = L.length, gone = dmRegGone().length;
+  if (!n) { dmQ('.dm-h').textContent = s && dmReg.size ? `${s}에는 협력생산팀 등록처가 없습니다` : '협력생산팀 등록처를 추가하면 분포와 통계를 보여줍니다'; dmQ('.dm-s').textContent = gone ? `등록한 ${gone}곳은 지금 허가 명단에 없습니다. 「업체별」에서 확인하세요` : '업체명을 찾아 하나씩 넣거나, 엑셀 명단을 붙여 넣어 한꺼번에 등록할 수 있습니다'; return; }
+  const cap = L.filter((r) => ['서울', '인천', '경기'].includes(dmSt.B[r[DM.AREA]].s)).length, cu = L.filter((r) => r[DM.CUR] != null), sum = cu.reduce((t, r) => t + r[DM.CUR], 0), dv = cu.reduce((t, r) => t + (r[DM.DIF] || 0), 0);
+  dmQ('.dm-h').innerHTML = s ? `협력생산팀 등록처 ${dmN(n)}곳이 ${esc(s)}에 있습니다` : !cap || cap === n ? `협력생산팀 등록처 ${dmN(n)}곳${cap ? '이 모두 수도권에 있습니다' : '은 모두 수도권 밖에 있습니다'}` : `협력생산팀 등록처 ${dmN(n)}곳 중 <span class="dm-nw">${Math.round(cap / n * 100)}%가</span> 수도권에 있습니다`;
+  dmQ('.dm-s').textContent = `${cu.length ? `인원이 확인된 ${dmN(cu.length)}곳의 합계는 ${dmN(sum)}명, 중앙값은 ${dmN(dmMid(cu.map((r) => r[DM.CUR])))}명이며 최근 3개월 동안 ${dv ? `${dmSg(dv)}명 바뀌었습니다` : '변동이 없습니다'}` : '국민연금 인원이 확인된 곳은 없습니다'}${gone && !s ? `. 허가 명단에 없는 ${gone}곳은 셈에서 뺐습니다` : ''}`;
+}
+// 등록처의 구성을 같은 범위의 전체 업체와 견준다. 파란 막대는 등록처, 주황 선은 전체 업체의 비중
+function dmStats() {
+  const S = dmQ('.dm-st'), s = dmSt.sido, inn = (r) => !s || dmSt.B[r[DM.AREA]].s === s, all = dmSt.R.filter(inn), L = all.filter((r) => dmPass(r, 4)); S.hidden = !(dmSt.vw === 3 && L.length); if (S.hidden) return;
+  const pc = (a, b) => (b ? a / b * 100 : 0), P = (v) => `${v && v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+  const tb = (t, rows) => `<div><h2>${t}</h2><table><thead><tr><th scope="col">구분</th><th scope="col"><span class="dm-hid">비중 막대</span></th><th scope="col">등록처</th><th scope="col">비중</th><th scope="col">전체 업체</th></tr></thead><tbody>${rows.map(([n, fn]) => { const a = L.filter(fn).length, x = pc(a, L.length), y = pc(all.filter(fn).length, all.length); return `<tr><th scope="row">${esc(n)}</th><td class="b"><i style="width:${x}%"></i><s style="left:${Math.min(99, y)}%"></s></td><td>${dmN(a)}곳</td><td>${P(x)}</td><td>${P(y)}</td></tr>`; }).join('')}</tbody></table></div>`;
+  const cu = (a, b) => (r) => r[DM.CUR] != null && r[DM.CUR] >= a && r[DM.CUR] < b, ar = (s ? dmSt.B.filter((x) => x.s === s) : dmSt.A).filter((x) => x.v[4]).sort((a, b) => b.v[4] - a.v[4]);
+  S.innerHTML = `<p class="dm-sl"><span class="a">등록처</span><span class="b">${s ? `${esc(s)} ` : ''}전체 업체 ${dmN(all.length)}곳</span></p><div class="dm-sg">`
+    + tb(s ? '시·군·구' : '시·도', ar.map((x) => [x.n, (r) => { const k = dmSt.B[r[DM.AREA]]; return s ? k.n === x.n : k.s === x.n; }]))
+    + tb('인원 규모', [['300명 이상', cu(300, 1e9)], ['100~299명', cu(100, 300)], ['50~99명', cu(50, 100)], ['10~49명', cu(10, 50)], ['10명 미만', cu(0, 10)], ['자료 없음', (r) => r[DM.CUR] == null]])
+    + tb('특징', [['CGMP 적합', (r) => dmPass(r, 3)], ['급성장 20점 이상', (r) => dmPass(r, 1)], ['최근 1년 허가', (r) => dmPass(r, 2)], ['3개월 인원 증가', (r) => r[DM.DIF] > 0], ['3개월 인원 감소', (r) => r[DM.DIF] < 0]]) + '</div>';
+}
+function dmRegOut() {
+  const by = new Map(dmSt.R.map((r) => [r[DM.ID], r])), q = (v) => { const t = String(v == null ? '' : v); return `"${(/^[=+@\t\r]/.test(t) || /^-\D/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+  const rows = [...dmReg.values()].map((x) => { const r = by.get(x.id); return r ? [r[DM.N], r[DM.BZ], `${dmSt.B[r[DM.AREA]].s} ${r[DM.ADDR]}`, x.id, dmDay(r[DM.P]), r[DM.GMP] ? '적합' : '', r[DM.CUR], r[DM.DIF], r[DM.SC], x.at, ''] : [x.n, x.bz, x.a, x.id, '', '', '', '', '', x.at, '허가 명단에 없음']; });
+  const csv = [['업체명', '사업자번호', '소재지', '허가번호', '허가일', 'CGMP', '국민연금 인원', '3개월 증감', '급성장 점수', '등록일', '비고'], ...rows].map((r) => r.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv' })); a.download = `협력생산팀-등록처-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); svToast(`${dmReg.size}곳을 파일로 내보냈습니다`);
+}
+// 파일은 바로 등록하지 않고 추가 칸에 펼쳐 무엇이 맞았는지 먼저 보여준다
+async function dmRegImport(f) {
+  if (/\.xlsx?$/i.test(f.name)) { svToast('엑셀 파일은 업체명 열을 복사해 「업체 추가」에 붙여 넣거나 CSV로 저장해 가져오세요'); return; }
+  const b = await f.arrayBuffer(); let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { t = new TextDecoder('euc-kr').decode(b); }
+  dmSt.add = true; dmRegUi(); dmQ('.dm-ta').value = t.replace(/^\ufeff/, '').trim(); dmRegFind();
+}
+function dmRegClick(c) {
+  let x;
+  if ((x = c('[data-dm-reg]'))) { const id = x.dataset.dmReg; if (dmReg.has(id)) dmRegDel(id); else dmRegAdd(dmSt.R.filter((r) => r[DM.ID] === id)); }
+  else if ((x = c('[data-dm-in]'))) dmRegAdd(dmSt.R.filter((r) => r[DM.ID] === x.dataset.dmIn));
+  else if (c('[data-dm-all]')) dmRegAdd(dmSt.found || []);
+  else if (c('[data-dm-add]')) { dmSt.add = !dmSt.add; dmRegUi(); const n = dmQ(dmSt.add ? '.dm-ta' : '[data-dm-add]'); if (n) n.focus({ preventScroll: true }); }
+  else if ((x = c('[data-dm-by]'))) { dmSt.by = Number(x.dataset.dmBy); dmSt.q = ''; dmQ('.dm-q').value = ''; dmList(); dmQ('.dm-l').scrollTop = 0; const n = dmQ(`[data-dm-by="${dmSt.by}"]`); if (n) n.focus({ preventScroll: true }); }
+  else if (c('[data-dm-out]')) dmRegOut();
+  else if (c('[data-dm-imp]')) { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.txt,.tsv,text/csv,text/plain'; i.onchange = () => { if (i.files[0]) dmRegImport(i.files[0]).catch((e) => svToast(`가져오지 못했습니다 — ${e.message}`)); }; i.click(); }
+  else return !!(c('.dm-gone') || c('.dm-ad') || c('.dm-rt'));
+  return true;
+}
+function dmRegMount(box) {
+  let t = 0; box.addEventListener('input', (e) => { if (e.target.closest('.dm-ta')) { clearTimeout(t); t = setTimeout(dmRegFind, 150); } });
+  window.addEventListener('storage', (e) => { if (e.key === DMR) { dmRegRead(); if (dmSt.meta && dmSt.box && dmQ('.dm-v').clientWidth) dmRegDraw(); else if (dmSt.meta) dmRegCount(); } });   // 다른 창에서 고친 명단
 }
 
 // ── 확대·축소·이동 ──
@@ -422,13 +565,14 @@ function dmMount() {
   box.innerHTML = '<header class="sh-top"><div><h1 class="dm-h">업체 지도</h1><p class="dm-s">명단을 불러오는 중입니다</p></div></header>'
     + '<div class="dm-bar"><div class="dm-seg dm-vw" role="group" aria-label="보기"></div><div class="dm-seg dm-flt" role="group" aria-label="조건"></div><div class="dm-seg dm-md" role="group" aria-label="표시 방식"><button type="button" data-dm-m="1">숫자 묶음</button><button type="button" data-dm-m="0">색 분포도</button></div></div>'
     + `<div class="dm-g"><div class="dm-m"><div class="dm-cr"></div><svg class="dm-v" role="group" aria-label="업체 분포 지도"></svg><div class="dm-lg"></div><div class="dm-z" role="group" aria-label="확대와 축소"><button type="button" data-dm-z="in" aria-label="확대">${ic('plus')}</button><button type="button" data-dm-z="out" aria-label="축소">${ic('minus')}</button><button type="button" data-dm-z="fit" class="dm-zt">맞춤</button></div><div class="dm-tip" hidden></div></div>`
-    + '<div class="dm-side"><h2 class="dm-lt"></h2><p class="dm-ls"></p><input class="dm-q" type="search" aria-label="업체명 찾기" placeholder="업체명 찾기" hidden><ol class="dm-l"></ol></div></div><p class="dm-src"></p>';
+    + '<div class="dm-side"><h2 class="dm-lt"></h2><p class="dm-ls"></p><div class="dm-rt" hidden></div><div class="dm-ad" hidden></div><input class="dm-q" type="search" aria-label="업체명 찾기" placeholder="업체명 찾기" hidden><ol class="dm-l"></ol></div></div><section class="dm-st" aria-label="등록처 통계" hidden></section><p class="dm-src"></p>';
   const V = dmQ('.dm-v'), tip = dmQ('.dm-tip');
   box.addEventListener('click', (e) => {
     const c = (s) => e.target.closest(s); let x;
     if (performance.now() - (dmSt.moved || 0) < 300 && c('svg.dm-v')) return;   // 끌고 난 손을 뗀 것은 누른 것이 아니다
     const byId = (id) => dmSt.R.find((r) => r[0] === id);
     if (c('[data-dm-retry]')) dmShow();
+    else if (dmRegClick(c)) { /* 등록처 단추 */ }
     else if ((x = c('[data-dm-go]'))) { const r = byId(x.dataset.dmGo), q = $('#q'), b = $('#bno'); if (q) q.value = r[DM.N]; if (b) b.value = r[DM.BZ]; lookup(r[DM.N], r[DM.BZ]); }
     else if ((x = c('[data-dm-save]'))) {
       const r = byId(x.dataset.dmSave), p = r[DM.P];
@@ -446,7 +590,7 @@ function dmMount() {
     else if ((x = c('[data-dm-p]'))) dmPick(x.dataset.dmP, !!c('svg.dm-v'));
     else if ((x = c('[data-dm-a]'))) dmOpenArea(x.dataset.dmA);
   });
-  dmGestures(V);
+  dmGestures(V); dmRegMount(box);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden && box.offsetParent && dmSt.sido && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('dialog[open], [role="dialog"]:not([hidden])')) { const b = dmQ('.dm-bk'); if (b) b.click(); } });
   V.addEventListener('keydown', (e) => { const x = e.target.closest('[data-dm-a], [data-dm-g]'); if (x && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (x.dataset.dmG) dmOpenG(x.dataset.dmG); else dmOpenArea(x.dataset.dmA); } });
   dmQ('.dm-q').addEventListener('input', (e) => { dmSt.q = e.target.value; dmList(); });
@@ -461,7 +605,7 @@ function dmMount() {
     } else if (x.dataset.dmA) {
       const o = (dmSt.sgg ? dmSt.B.filter((b) => b.s === dmSt.sido) : dmAreas()).find((a) => a.n === x.dataset.dmA);
       box.querySelectorAll('[data-dm-a]').forEach((n) => { if (n.dataset.dmA === o.n) n.classList.add('hot'); });
-      tip.textContent = `${o.n} ${dmSt.vw ? dmTx(dmVal(o)) : `${dmN(o.v[dmSt.f])}곳`}`;
+      tip.textContent = `${o.n} ${dmSt.vw === 1 || dmSt.vw === 2 ? dmTx(dmVal(o)) : `${dmN(o.v[dmF()])}곳`}`;
     } else if (x.dataset.dmC) { const c = dmSt.C[Number(x.dataset.dmC)]; tip.textContent = `${c.rows[0][DM.N]} 등 ${c.rows.length}곳`; } else { const r = dmSt.R.find((y) => y[0] === x.dataset.dmP); tip.textContent = r[DM.N]; }
     tip.hidden = !e.target.closest('svg.dm-v');
   });

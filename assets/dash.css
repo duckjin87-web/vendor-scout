@@ -54,6 +54,22 @@
 .dm-g { grid-template-columns: minmax(0, 1fr); } .dm-m { border-right: 0; border-bottom: 1px solid var(--sh-brd); } .dm-v { height: 480px; } .dm-side { height: auto; padding: 12px 12px 0; } .dm-l { max-height: 560px; }
 .dm-lg { position: static; padding: 0 12px 10px; flex-wrap: wrap; } .dm-bar { padding: 10px 12px; } .dm-seg { width: 100%; } .dm-seg button { flex: 1 1 auto; padding: 4px 6px; min-height: 44px; } .dmap .sh-top h1 { font-size: 21px; }
 }
+/* 협력생산팀 등록처 */
+.dm-rt { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; flex: none; } .dm-rt[hidden], .dm-ad[hidden], .dm-st[hidden], .dm-q[hidden] { display: none; } .dm-rt .dm-seg { width: auto; } .dm-rt .dm-seg button { min-height: 40px; }
+.dmap .dm-rt .nb-btn.sm, .dmap .dm-ad .nb-btn.sm { min-height: 40px; border-radius: 6px; font-weight: 500; }
+.dmap .dm-side .nb-btn.sm.dark, .dmap .dm-side .nb-btn.sm.dark:hover, .dmap .dm-side .nb-btn.sm.dark:focus-visible { background: #256df1; border-color: #256df1; color: #fff; font-weight: 600; } .dmap .dm-side .nb-btn.sm.dark:hover { background: #1550c4; } .dmap .dm-side .nb-btn.sm.dark:disabled { background: none; border-color: var(--sh-ln); color: var(--sh-sub); }
+.dm-hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dm-ad { flex: 0 1 auto; max-height: 60%; overflow-y: auto; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--sh-brd); } .dm-ad label { display: block; margin-bottom: 6px; font-weight: 600; }
+.dm-ta { font: inherit; font-size: 16px; display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--sh-inp); border-radius: 6px; padding: 9px 12px; background: var(--panel); color: var(--text); resize: vertical; } .dm-ta:focus-visible { outline: 2px solid #256df1; outline-offset: -2px; box-shadow: none; }
+.dm-fd p { margin: 8px 0 0; color: var(--sh-sub); font-size: 13px; } .dm-fd h3 { margin: 14px 0 0; font-size: 14px; font-weight: 700; } .dm-fd ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.dm-fd li, .dm-fa { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--sh-ln); } .dm-fd li b { font-weight: 600; } .dm-fd li small { display: block; color: var(--sh-sub); font-size: 13px; } .dm-fd .nb-btn { flex: none; }
+.dm-rg { font: inherit; font-size: 13px; border: 0; background: none; color: var(--sh-sub); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; cursor: pointer; white-space: nowrap; } .dm-rg:hover, .dm-rg[aria-pressed="true"] { color: var(--sh-brd); }
+.dm-gone { cursor: default; } .dm-gone p { color: var(--sh-bad); }
+.dm-st { border-top: 1px solid var(--sh-brd); padding: 14px 16px 18px; } .dm-sl { margin: 0 0 10px; font-size: 13px; color: var(--sh-sub); } .dm-sl span { margin-right: 16px; } .dm-sl span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; background: #256df1; } .dm-sl .b::before { width: 3px; background: var(--sh-med); }
+.dm-sg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 28px; align-items: start; } .dm-sg h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--sh-brd); }
+.dm-sg table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .dm-sg th, .dm-sg td { padding: 7px 0 7px 8px; border-bottom: 1px solid var(--sh-ln); text-align: right; white-space: nowrap; font-size: 14px; } .dm-sg th:first-child { text-align: left; padding: 7px 10px 7px 0; font-weight: 600; } .dm-sg thead th { font-size: 13px; font-weight: 500; color: var(--sh-sub); border-bottom-color: var(--sh-brd); } .dm-sg td:last-child { color: var(--sh-sub); }
+.dm-sg td.b { position: relative; width: 34%; padding: 0; } .dm-sg thead th:nth-child(2) { padding: 0; } .dm-sg .b i { display: block; height: 10px; background: #256df1; } .dm-sg .b s { position: absolute; top: 8px; bottom: 8px; width: 3px; background: var(--sh-med); text-decoration: none; }
+@media (max-width: 1100px) { .dm-sg { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 720px) { .dm-st { padding: 12px; } .dm-ad { max-height: none; } .dm-rg { min-height: 40px; } }
 @media (prefers-reduced-motion: reduce) { .dmap.enter { animation: none; } }
 @media print { .dmap { display: none !important; } }
 
